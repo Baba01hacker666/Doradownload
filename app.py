@@ -348,16 +348,25 @@ def get_file(file_id):
     return jsonify({'error': 'File not found or expired'}), 404
 
 if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description="OmniSave Downloader Server")
+    parser.add_argument('-p', '--port', type=int, default=int(os.environ.get('PORT', 5000)), help="Port to run the server on (default: 5000)")
+    parser.add_argument('-H', '--host', type=str, default=os.environ.get('HOST', '0.0.0.0'), help="Host address to bind to (default: 0.0.0.0)")
+    args = parser.parse_args()
+
+    port = args.port
+    host = args.host
     debug_mode = os.environ.get('FLASK_DEBUG', 'False').lower() in ('true', '1')
     
     try:
         from waitress import serve
         if ENABLE_LOGGING:
-            print("Starting production WSGI server (Waitress) on http://0.0.0.0:5000...")
-        serve(app, host='0.0.0.0', port=5000, _quiet=not ENABLE_LOGGING)
+            print(f"Starting production WSGI server (Waitress) on http://{host}:{port}...")
+        serve(app, host=host, port=port, _quiet=not ENABLE_LOGGING)
     except ImportError:
         if ENABLE_LOGGING:
-            print("Starting Flask server on http://0.0.0.0:5000...")
-        app.run(host='0.0.0.0', port=5000, debug=debug_mode)
+            print(f"Starting Flask server on http://{host}:{port}...")
+        app.run(host=host, port=port, debug=debug_mode)
+
 
 
