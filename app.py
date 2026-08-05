@@ -324,4 +324,14 @@ def get_file(file_id):
     return jsonify({'error': 'File not found or expired'}), 404
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    # Use environment variable for DEBUG mode (default False for production readiness)
+    debug_mode = os.environ.get('FLASK_DEBUG', 'False').lower() in ('true', '1')
+    
+    try:
+        from waitress import serve
+        print("Starting production WSGI server (Waitress) on http://0.0.0.0:5000...")
+        serve(app, host='0.0.0.0', port=5000)
+    except ImportError:
+        print("Starting Flask server on http://0.0.0.0:5000...")
+        app.run(host='0.0.0.0', port=5000, debug=debug_mode)
+
