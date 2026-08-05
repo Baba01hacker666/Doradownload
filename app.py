@@ -3,7 +3,7 @@ import re
 import uuid
 import tempfile
 import urllib.parse
-from flask import Flask, request, jsonify, render_template, send_file, Response, stream_with_context
+from flask import Flask, request, jsonify, render_template, send_file, Response
 from flask_cors import CORS
 
 try:
@@ -14,8 +14,12 @@ except ImportError:
 app = Flask(__name__, static_folder='static', template_folder='templates')
 CORS(app)
 
-DOWNLOAD_DIR = os.path.join(tempfile.gettempdir(), 'dora_downloads')
+# Restrict download directory to system temp folder
+DOWNLOAD_DIR = os.path.abspath(os.path.join(tempfile.gettempdir(), 'dora_downloads'))
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+
+# Maximum allowed file size for downloads (e.g., 500MB)
+MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
 
 def detect_platform(url):
     url_lower = url.lower()
@@ -38,6 +42,18 @@ def detect_platform(url):
     else:
         return {'name': 'Web Media', 'icon': 'globe', 'color': '#6366F1'}
 
+def validate_url(url):
+    if not url:
+        return False, 'URL cannot be empty'
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ('http', 'https'):
+        return False, 'Only HTTP and HTTPS URLs are allowed'
+    # Block internal local network SSRF attempts
+    hostname = (parsed.hostname or '').lower()
+    if hostname in ('localhost', '127.0.0.1', '0.0.0.0', '::1') or hostname.startswith('192.168.') or hostname.startswith('10.'):
+        return False, 'Access to local/internal network resources is blocked'
+    return True, None
+
 def get_yt_dlp_opts():
     return {
         'quiet': True,
@@ -45,6 +61,7 @@ def get_yt_dlp_opts():
         'format': 'best',
         'noplaylist': True,
         'extract_flat': False,
+        'max_filesize': MAX_FILE_SIZE_BYTES,
         'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     }
 
@@ -57,11 +74,12 @@ def analyze():
     data = request.json or {}
     url = data.get('url', '').strip()
 
-    if not url:
-        return jsonify({'error': 'Please provide a valid URL'}), 400
+    is_valid, err_msg = validate_url(url)
+    if not is_valid:
+        return jsonify({'error': err_msg}), 400
 
     if not yt_dlp:
-        return jsonify({'error': 'yt-dlp is not installed or available on backend'}), 500
+        return jsonify({'error': 'yt-dlp engine is unavailable on backend'}), 500
 
     platform = detect_platform(url)
 
@@ -83,7 +101,6 @@ def analyze():
             audio_formats = []
             images_list = []
 
-            # Check if playlist or entries exist
             if 'entries' in info and info['entries']:
                 entries = [e for e in info['entries'] if e]
                 title = info.get('title') or f"Gallery ({len(entries)} items)"
@@ -97,7 +114,6 @@ def analyze():
 
             raw_formats = info.get('formats') or []
             
-            # Extract video quality options
             seen_resolutions = set()
             for f in raw_formats:
                 vcodec = f.get('vcodec', '')
@@ -118,7 +134,7 @@ def analyze():
                     size_str = f"~{round(filesize / (1024*1024), 1)} MB" if filesize else "Direct Stream"
 
                     formats_list.append({
-                        'format_id': f.get('format_id'),
+                        'format_id': str(f.get('format_id')),
                         'resolution': quality_label,
                         'height': height,
                         'ext': ext,
@@ -127,10 +143,8 @@ def analyze():
                         'type': 'video'
                     })
 
-            # Sort resolutions highest first
             formats_list.sort(key=lambda x: x['height'], reverse=True)
 
-            # Default formats if yt-dlp extracted generic info
             if not formats_list:
                 formats_list.append({
                     'format_id': 'bestvideo+bestaudio/best',
@@ -149,7 +163,6 @@ def analyze():
                     'type': 'video'
                 })
 
-            # Audio options
             audio_formats.append({
                 'format_id': 'bestaudio',
                 'resolution': 'MP3 Audio (High Quality 320kbps)',
@@ -163,7 +176,6 @@ def analyze():
                 'type': 'audio'
             })
 
-            # Format duration nicely
             duration_str = None
             if duration:
                 mins, secs = divmod(int(duration), 60)
@@ -194,12 +206,13 @@ def analyze():
 @app.route('/api/download', methods=['POST'])
 def download():
     data = request.json or {}
-    url = data.get('url')
+    url = data.get('url', '').strip()
     format_id = data.get('format_id', 'best')
     media_type = data.get('type', 'video')
 
-    if not url:
-        return jsonify({'error': 'URL is required'}), 400
+    is_valid, err_msg = validate_url(url)
+    if not is_valid:
+        return jsonify({'error': err_msg}), 400
 
     filename_base = str(uuid.uuid4())[:8]
 
@@ -212,12 +225,14 @@ def download():
                 'preferredcodec': 'mp3',
                 'preferredquality': '320',
             }],
+            'max_filesize': MAX_FILE_SIZE_BYTES,
             'quiet': True
         }
     else:
         ydl_opts = {
             'format': format_id if format_id else 'best',
             'outtmpl': os.path.join(DOWNLOAD_DIR, f'{filename_base}.%(ext)s'),
+            'max_filesize': MAX_FILE_SIZE_BYTES,
             'quiet': True
         }
 
@@ -226,8 +241,11 @@ def download():
             info = ydl.extract_info(url, download=True)
             title = info.get('title', 'downloaded_media')
             
+            # Clean title for filename to prevent header injection or unsafe characters
             clean_title = re.sub(r'[^\w\s-]', '', title).strip().replace(' ', '_')
-            
+            if not clean_title:
+                clean_title = "downloaded_media"
+
             downloaded_file = None
             for file in os.listdir(DOWNLOAD_DIR):
                 if file.startswith(filename_base):
@@ -251,8 +269,17 @@ def download():
 
 @app.route('/api/get_file/<file_id>', methods=['GET'])
 def get_file(file_id):
-    safe_path = os.path.join(DOWNLOAD_DIR, os.path.basename(file_id))
+    # Strict Path Traversal Protection
+    safe_filename = os.path.basename(file_id)
+    safe_path = os.path.abspath(os.path.join(DOWNLOAD_DIR, safe_filename))
+
+    # Enforce that the canonical path stays strictly inside DOWNLOAD_DIR
+    if not safe_path.startswith(DOWNLOAD_DIR):
+        return jsonify({'error': 'Forbidden file access attempt'}), 403
+
     download_name = request.args.get('name', 'downloaded_media')
+    # Sanitize download name parameter
+    download_name = os.path.basename(download_name)
 
     if os.path.exists(safe_path):
         return send_file(
