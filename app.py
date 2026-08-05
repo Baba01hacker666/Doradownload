@@ -3,7 +3,7 @@ import re
 import uuid
 import tempfile
 import urllib.parse
-from flask import Flask, request, jsonify, render_template, send_file, Response
+from flask import Flask, request, jsonify, render_template, send_file
 from flask_cors import CORS
 
 try:
@@ -14,11 +14,9 @@ except ImportError:
 app = Flask(__name__, static_folder='static', template_folder='templates')
 CORS(app)
 
-# Restrict download directory to system temp folder
 DOWNLOAD_DIR = os.path.abspath(os.path.join(tempfile.gettempdir(), 'dora_downloads'))
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
-# Maximum allowed file size for downloads (e.g., 500MB)
 MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
 
 def detect_platform(url):
@@ -48,11 +46,26 @@ def validate_url(url):
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ('http', 'https'):
         return False, 'Only HTTP and HTTPS URLs are allowed'
-    # Block internal local network SSRF attempts
     hostname = (parsed.hostname or '').lower()
     if hostname in ('localhost', '127.0.0.1', '0.0.0.0', '::1') or hostname.startswith('192.168.') or hostname.startswith('10.'):
         return False, 'Access to local/internal network resources is blocked'
     return True, None
+
+def parse_timestamp_seconds(ts_str):
+    """Converts HH:MM:SS or MM:SS or seconds to numeric seconds float."""
+    if not ts_str:
+        return None
+    ts_str = str(ts_str).strip()
+    parts = ts_str.split(':')
+    try:
+        if len(parts) == 3:
+            return float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2])
+        elif len(parts) == 2:
+            return float(parts[0]) * 60 + float(parts[1])
+        else:
+            return float(parts[0])
+    except ValueError:
+        return None
 
 def get_yt_dlp_opts():
     return {
@@ -154,14 +167,6 @@ def analyze():
                     'size': 'Best Available',
                     'type': 'video'
                 })
-                formats_list.append({
-                    'format_id': 'worst',
-                    'resolution': 'Data Saver (360p/480p)',
-                    'height': 360,
-                    'ext': 'mp4',
-                    'size': 'Standard Quality',
-                    'type': 'video'
-                })
 
             audio_formats.append({
                 'format_id': 'bestaudio',
@@ -192,6 +197,7 @@ def analyze():
                 'title': title,
                 'uploader': uploader,
                 'duration': duration_str,
+                'duration_seconds': duration,
                 'thumbnail': thumbnail,
                 'description': description,
                 'video_formats': formats_list,
@@ -209,6 +215,9 @@ def download():
     url = data.get('url', '').strip()
     format_id = data.get('format_id', 'best')
     media_type = data.get('type', 'video')
+    
+    start_time_str = data.get('start_time')
+    end_time_str = data.get('end_time')
 
     is_valid, err_msg = validate_url(url)
     if not is_valid:
@@ -216,35 +225,45 @@ def download():
 
     filename_base = str(uuid.uuid4())[:8]
 
+    # Parse trimming timestamps
+    start_sec = parse_timestamp_seconds(start_time_str)
+    end_sec = parse_timestamp_seconds(end_time_str)
+
+    ydl_opts = {
+        'format': 'bestaudio/best' if media_type == 'audio' else (format_id if format_id else 'best'),
+        'outtmpl': os.path.join(DOWNLOAD_DIR, f'{filename_base}.%(ext)s'),
+        'max_filesize': MAX_FILE_SIZE_BYTES,
+        'quiet': True
+    }
+
+    # Add range cutting directly inside yt-dlp downloader engine (downloads ONLY specified slice)
+    if start_sec is not None or end_sec is not None:
+        def download_ranges_callback(info_dict, ydl):
+            return [{
+                'start_time': start_sec if start_sec is not None else 0,
+                'end_time': end_sec if end_sec is not None else float('inf')
+            }]
+        ydl_opts['download_ranges'] = download_ranges_callback
+        ydl_opts['force_keyframes_at_cuts'] = True
+
     if media_type == 'audio':
-        ydl_opts = {
-            'format': 'bestaudio/best',
-            'outtmpl': os.path.join(DOWNLOAD_DIR, f'{filename_base}.%(ext)s'),
-            'postprocessors': [{
-                'key': 'FFmpegExtractAudio',
-                'preferredcodec': 'mp3',
-                'preferredquality': '320',
-            }],
-            'max_filesize': MAX_FILE_SIZE_BYTES,
-            'quiet': True
-        }
-    else:
-        ydl_opts = {
-            'format': format_id if format_id else 'best',
-            'outtmpl': os.path.join(DOWNLOAD_DIR, f'{filename_base}.%(ext)s'),
-            'max_filesize': MAX_FILE_SIZE_BYTES,
-            'quiet': True
-        }
+        ydl_opts['postprocessors'] = [{
+            'key': 'FFmpegExtractAudio',
+            'preferredcodec': 'mp3',
+            'preferredquality': '320',
+        }]
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
             title = info.get('title', 'downloaded_media')
             
-            # Clean title for filename to prevent header injection or unsafe characters
             clean_title = re.sub(r'[^\w\s-]', '', title).strip().replace(' ', '_')
             if not clean_title:
                 clean_title = "downloaded_media"
+
+            if start_sec is not None or end_sec is not None:
+                clean_title += f"_clip_{int(start_sec or 0)}s-{int(end_sec or 0)}s"
 
             downloaded_file = None
             for file in os.listdir(DOWNLOAD_DIR):
@@ -254,7 +273,7 @@ def download():
                     break
 
             if downloaded_file and os.path.exists(downloaded_file):
-                final_filename = f"{clean_title[:40]}{ext}"
+                final_filename = f"{clean_title[:45]}{ext}"
                 return jsonify({
                     'success': True,
                     'file_id': os.path.basename(downloaded_file),
@@ -262,24 +281,20 @@ def download():
                     'download_url': f"/api/get_file/{os.path.basename(downloaded_file)}?name={urllib.parse.quote(final_filename)}"
                 })
             else:
-                return jsonify({'error': 'File was downloaded but location could not be verified'}), 500
+                return jsonify({'error': 'File segment was downloaded but location could not be verified'}), 500
 
     except Exception as e:
         return jsonify({'error': f'Download failed: {str(e)}'}), 500
 
 @app.route('/api/get_file/<file_id>', methods=['GET'])
 def get_file(file_id):
-    # Strict Path Traversal Protection
     safe_filename = os.path.basename(file_id)
     safe_path = os.path.abspath(os.path.join(DOWNLOAD_DIR, safe_filename))
 
-    # Enforce that the canonical path stays strictly inside DOWNLOAD_DIR
     if not safe_path.startswith(DOWNLOAD_DIR):
         return jsonify({'error': 'Forbidden file access attempt'}), 403
 
-    download_name = request.args.get('name', 'downloaded_media')
-    # Sanitize download name parameter
-    download_name = os.path.basename(download_name)
+    download_name = os.path.basename(request.args.get('name', 'downloaded_media'))
 
     if os.path.exists(safe_path):
         return send_file(

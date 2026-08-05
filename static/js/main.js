@@ -208,6 +208,18 @@ function switchTab(tabName) {
     }
 }
 
+function toggleTrimmer() {
+    const body = document.getElementById('trimmerBody');
+    const chevron = document.getElementById('trimmerChevron');
+    if (body.style.display === 'none') {
+        body.style.display = 'block';
+        chevron.style.transform = 'rotate(180deg)';
+    } else {
+        body.style.display = 'none';
+        chevron.style.transform = 'rotate(0deg)';
+    }
+}
+
 async function triggerDownload(formatId, mediaType) {
     if (!currentAnalysisData) return;
 
@@ -216,10 +228,14 @@ async function triggerDownload(formatId, mediaType) {
     const progressFill = document.getElementById('progressFill');
     const progressPercent = document.getElementById('progressPercent');
 
+    const startTime = document.getElementById('trimStart') ? document.getElementById('trimStart').value.trim() : null;
+    const endTime = document.getElementById('trimEnd') ? document.getElementById('trimEnd').value.trim() : null;
+
     progressBox.style.display = 'block';
     progressBox.scrollIntoView({ behavior: 'smooth' });
 
-    statusText.innerText = mediaType === 'audio' ? 'Extracting MP3 audio track...' : 'Preparing high quality video file...';
+    let isSegment = (startTime && startTime !== '0:00' && startTime !== '0') || (endTime && endTime !== '');
+    statusText.innerText = isSegment ? 'Cutting & downloading target clip segment...' : (mediaType === 'audio' ? 'Extracting MP3 audio track...' : 'Preparing high quality video file...');
     progressFill.style.width = '35%';
     progressPercent.innerText = '35%';
 
@@ -230,7 +246,9 @@ async function triggerDownload(formatId, mediaType) {
             body: JSON.stringify({
                 url: currentAnalysisData.webpage_url,
                 format_id: formatId,
-                type: mediaType
+                type: mediaType,
+                start_time: startTime,
+                end_time: endTime
             })
         });
 
@@ -244,9 +262,8 @@ async function triggerDownload(formatId, mediaType) {
 
         progressFill.style.width = '100%';
         progressPercent.innerText = '100%';
-        statusText.innerText = 'File ready! Triggering download...';
+        statusText.innerText = 'File clip ready! Triggering download...';
 
-        // Trigger direct browser download
         const downloadAnchor = document.createElement('a');
         downloadAnchor.href = data.download_url;
         downloadAnchor.download = data.download_name;
@@ -264,3 +281,4 @@ async function triggerDownload(formatId, mediaType) {
         progressFill.style.background = '#EF4444';
     }
 }
+

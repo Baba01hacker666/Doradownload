@@ -112,14 +112,32 @@
                     <div class="result-body">
                         <div class="media-preview">
                             <img src="" id="resThumbnail" alt="Media Preview">
-                            <button class="preview-play-btn" id="playPreviewBtn" style="display:none;" onclick="openPreviewModal()">
-                                <i class="fa-solid fa-play"></i>
-                            </button>
                         </div>
 
                         <div class="media-details">
                             <h3 class="media-title" id="resTitle">Video Title Appears Here</h3>
                             <p class="media-author" id="resAuthor"><i class="fa-solid fa-user"></i> Creator Name</p>
+
+                            <!-- Video / Audio Trimmer Tool -->
+                            <div class="trimmer-card">
+                                <div class="trimmer-header" onclick="toggleTrimmer()">
+                                    <span class="trimmer-title"><i class="fa-solid fa-scissors" style="color: var(--secondary)"></i> Cut Specific Video/Audio Segment</span>
+                                    <i class="fa-solid fa-chevron-down" id="trimmerChevron"></i>
+                                </div>
+                                <div class="trimmer-body" id="trimmerBody" style="display: none;">
+                                    <p class="trimmer-hint">Specify start and end times to download ONLY that clip without fetching the full video:</p>
+                                    <div class="trimmer-inputs">
+                                        <div class="trim-field">
+                                            <label><i class="fa-regular fa-circle-play"></i> Start Time</label>
+                                            <input type="text" id="trimStart" placeholder="00:00 or sec (e.g. 0:15)" value="0:00">
+                                        </div>
+                                        <div class="trim-field">
+                                            <label><i class="fa-regular fa-circle-stop"></i> End Time</label>
+                                            <input type="text" id="trimEnd" placeholder="00:30 or sec (e.g. 1:45)">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
 
                             <!-- Tabs for Video vs Audio vs Photos -->
                             <div class="tab-buttons">
@@ -156,7 +174,7 @@
                     </div>
                 </div>
 
-                <!-- Download Progress Bar Modal/Overlay -->
+                <!-- Download Progress Bar Overlay -->
                 <div class="download-progress-box" id="progressBox" style="display: none;">
                     <div class="progress-info">
                         <span id="progressStatusText">Downloading your file...</span>
@@ -176,19 +194,19 @@
                 <h2 class="section-title text-center">Why Choose <span class="gradient-text">OmniSave</span>?</h2>
                 <div class="features-grid">
                     <div class="feature-card">
+                        <div class="feature-icon"><i class="fa-solid fa-scissors"></i></div>
+                        <h3>Smart Segment Trimmer</h3>
+                        <p>Cut and download any video clip or audio segment directly from the web without downloading full files.</p>
+                    </div>
+                    <div class="feature-card">
                         <div class="feature-icon"><i class="fa-solid fa-bolt"></i></div>
                         <h3>Ultra Fast Downloads</h3>
-                        <p>Direct CDN line connection ensures highest speed without throttle limits or server queues.</p>
+                        <p>Direct line stream connection ensures highest speed without server throttle limits.</p>
                     </div>
                     <div class="feature-card">
                         <div class="feature-icon"><i class="fa-solid fa-sliders"></i></div>
                         <h3>Multiple Quality Levels</h3>
                         <p>Choose between 4K 2160p, 1080p Full HD, 720p, or save data with smaller MP4 sizes.</p>
-                    </div>
-                    <div class="feature-card">
-                        <div class="feature-icon"><i class="fa-solid fa-ban"></i></div>
-                        <h3>No Watermarks</h3>
-                        <p>Download TikTok and Instagram Reels clean without annoying watermarks or handles.</p>
                     </div>
                     <div class="feature-card">
                         <div class="feature-icon"><i class="fa-solid fa-compact-disc"></i></div>
