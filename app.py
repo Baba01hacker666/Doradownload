@@ -7,12 +7,20 @@ import urllib.parse
 from flask import Flask, request, jsonify, render_template, send_file
 from flask_cors import CORS
 
-# Configure structured application logging
+# Logging is turned OFF by default unless explicitly enabled via ENABLE_LOGGING=true env var
+ENABLE_LOGGING = os.environ.get('ENABLE_LOGGING', 'False').lower() in ('true', '1')
+
+log_level = logging.INFO if ENABLE_LOGGING else logging.CRITICAL
 logging.basicConfig(
-    level=logging.INFO,
+    level=log_level,
     format='[%(asctime)s] %(levelname)s in %(module)s: %(message)s'
 )
 logger = logging.getLogger('OmniSave')
+
+# Disable Flask default request logger when logging is disabled
+if not ENABLE_LOGGING:
+    logging.getLogger('werkzeug').setLevel(logging.CRITICAL)
+    logging.getLogger('waitress').setLevel(logging.CRITICAL)
 
 try:
     import yt_dlp
@@ -21,6 +29,7 @@ except ImportError:
 
 app = Flask(__name__, static_folder='static', template_folder='templates')
 CORS(app)
+
 
 DOWNLOAD_DIR = os.path.abspath(os.path.join(tempfile.gettempdir(), 'dora_downloads'))
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
@@ -339,14 +348,16 @@ def get_file(file_id):
     return jsonify({'error': 'File not found or expired'}), 404
 
 if __name__ == '__main__':
-    # Use environment variable for DEBUG mode (default False for production readiness)
     debug_mode = os.environ.get('FLASK_DEBUG', 'False').lower() in ('true', '1')
     
     try:
         from waitress import serve
-        print("Starting production WSGI server (Waitress) on http://0.0.0.0:5000...")
-        serve(app, host='0.0.0.0', port=5000)
+        if ENABLE_LOGGING:
+            print("Starting production WSGI server (Waitress) on http://0.0.0.0:5000...")
+        serve(app, host='0.0.0.0', port=5000, _quiet=not ENABLE_LOGGING)
     except ImportError:
-        print("Starting Flask server on http://0.0.0.0:5000...")
+        if ENABLE_LOGGING:
+            print("Starting Flask server on http://0.0.0.0:5000...")
         app.run(host='0.0.0.0', port=5000, debug=debug_mode)
+
 
