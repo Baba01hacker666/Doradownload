@@ -190,6 +190,23 @@ def analyze():
                 else:
                     duration_str = f"{mins}:{secs:02d}"
 
+            view_count = info.get('view_count')
+            upload_date = info.get('upload_date')
+            formatted_date = None
+            if upload_date and len(upload_date) == 8:
+                formatted_date = f"{upload_date[:4]}-{upload_date[4:6]}-{upload_date[6:]}"
+
+            view_count_str = None
+            if view_count:
+                if view_count >= 1000000:
+                    view_count_str = f"{round(view_count/1000000, 1)}M views"
+                elif view_count >= 1000:
+                    view_count_str = f"{round(view_count/1000, 1)}K views"
+                else:
+                    view_count_str = f"{view_count} views"
+
+            full_description = info.get('description', '') or 'No description provided.'
+
             return jsonify({
                 'success': True,
                 'url': url,
@@ -199,7 +216,9 @@ def analyze():
                 'duration': duration_str,
                 'duration_seconds': duration,
                 'thumbnail': thumbnail,
-                'description': description,
+                'description': full_description,
+                'views': view_count_str,
+                'upload_date': formatted_date,
                 'video_formats': formats_list,
                 'audio_formats': audio_formats,
                 'images': images_list,

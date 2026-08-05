@@ -139,7 +139,7 @@
                                 </div>
                             </div>
 
-                            <!-- Tabs for Video vs Audio vs Photos -->
+                            <!-- Tabs for Video vs Audio vs Info vs Photos -->
                             <div class="tab-buttons">
                                 <button class="tab-btn active" onclick="switchTab('video')">
                                     <i class="fa-solid fa-video"></i> Video Formats
@@ -147,12 +147,15 @@
                                 <button class="tab-btn" onclick="switchTab('audio')">
                                     <i class="fa-solid fa-music"></i> Audio (MP3)
                                 </button>
+                                <button class="tab-btn" onclick="switchTab('info')">
+                                    <i class="fa-solid fa-circle-info"></i> Video Details
+                                </button>
                                 <button class="tab-btn" id="imagesTabBtn" style="display:none;" onclick="switchTab('images')">
                                     <i class="fa-solid fa-image"></i> Photos (<span id="imgCount">0</span>)
                                 </button>
                             </div>
 
-                            <!-- Format Lists -->
+                            <!-- Format Lists & Info Panel -->
                             <div class="tab-content active" id="videoTab">
                                 <div class="formats-grid" id="videoFormatsList">
                                     <!-- Dynamic format buttons -->
@@ -162,6 +165,17 @@
                             <div class="tab-content" id="audioTab">
                                 <div class="formats-grid" id="audioFormatsList">
                                     <!-- Dynamic audio buttons -->
+                                </div>
+                            </div>
+
+                            <div class="tab-content" id="infoTab">
+                                <div class="info-details-box">
+                                    <div class="info-stats">
+                                        <span class="info-badge" id="infoViews"><i class="fa-solid fa-eye"></i> Views: N/A</span>
+                                        <span class="info-badge" id="infoDate"><i class="fa-regular fa-calendar"></i> Published: N/A</span>
+                                    </div>
+                                    <h4 class="info-heading">Description</h4>
+                                    <div class="info-desc" id="infoDescription">Video description loading...</div>
                                 </div>
                             </div>
 

@@ -185,6 +185,15 @@ function renderResult(data) {
         audioList.appendChild(item);
     });
 
+    // Render Video Info Details
+    const infoViews = document.getElementById('infoViews');
+    const infoDate = document.getElementById('infoDate');
+    const infoDescription = document.getElementById('infoDescription');
+
+    infoViews.innerHTML = `<i class="fa-solid fa-eye"></i> ${data.views || 'Views N/A'}`;
+    infoDate.innerHTML = `<i class="fa-regular fa-calendar"></i> Published: ${data.upload_date || 'Date N/A'}`;
+    infoDescription.innerText = data.description || 'No description provided for this media.';
+
     resultCard.style.display = 'block';
     resultCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
@@ -202,8 +211,11 @@ function switchTab(tabName) {
     } else if (tabName === 'audio') {
         tabs[1].classList.add('active');
         document.getElementById('audioTab').classList.add('active');
-    } else if (tabName === 'images') {
+    } else if (tabName === 'info') {
         tabs[2].classList.add('active');
+        document.getElementById('infoTab').classList.add('active');
+    } else if (tabName === 'images') {
+        tabs[3].classList.add('active');
         document.getElementById('imagesTab').classList.add('active');
     }
 }
