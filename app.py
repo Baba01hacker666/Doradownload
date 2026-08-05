@@ -2,9 +2,17 @@ import os
 import re
 import uuid
 import tempfile
+import logging
 import urllib.parse
 from flask import Flask, request, jsonify, render_template, send_file
 from flask_cors import CORS
+
+# Configure structured application logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='[%(asctime)s] %(levelname)s in %(module)s: %(message)s'
+)
+logger = logging.getLogger('OmniSave')
 
 try:
     import yt_dlp
@@ -18,6 +26,7 @@ DOWNLOAD_DIR = os.path.abspath(os.path.join(tempfile.gettempdir(), 'dora_downloa
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
+
 
 def detect_platform(url):
     url_lower = url.lower()
@@ -86,12 +95,15 @@ def index():
 def analyze():
     data = request.json or {}
     url = data.get('url', '').strip()
+    logger.info(f"Analyzing requested URL: {url}")
 
     is_valid, err_msg = validate_url(url)
     if not is_valid:
+        logger.warning(f"URL Validation failed for '{url}': {err_msg}")
         return jsonify({'error': err_msg}), 400
 
     if not yt_dlp:
+        logger.error("yt-dlp engine unavailable on system")
         return jsonify({'error': 'yt-dlp engine is unavailable on backend'}), 500
 
     platform = detect_platform(url)
@@ -102,9 +114,12 @@ def analyze():
             info = ydl.extract_info(url, download=False)
             
             if not info:
+                logger.warning(f"Failed to extract info for URL: {url}")
                 return jsonify({'error': 'Could not extract media info from this link'}), 400
 
             title = info.get('title') or 'Media Download'
+            logger.info(f"Successfully analyzed media title: '{title}' [{platform['name']}]")
+
             duration = info.get('duration')
             thumbnail = info.get('thumbnail')
             uploader = info.get('uploader') or info.get('uploader_id') or info.get('channel') or 'Unknown Creator'
