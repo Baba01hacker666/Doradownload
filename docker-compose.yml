@@ -1,0 +1,17 @@
+services:
+  omnisave:
+    build: .
+    image: omnisave:latest
+    container_name: omnisave
+    ports:
+      - "5000:5000"
+    environment:
+      # Set to "true" to get request/download logs on stdout
+      ENABLE_LOGGING: "false"
+    volumes:
+      # Downloaded media is written here (wiped on demand, not on restart)
+      - downloads:/downloads
+    restart: unless-stopped
+
+volumes:
+  downloads:

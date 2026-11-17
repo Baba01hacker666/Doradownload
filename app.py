@@ -31,7 +31,10 @@ app = Flask(__name__, static_folder='static', template_folder='templates')
 CORS(app)
 
 
-DOWNLOAD_DIR = os.path.abspath(os.path.join(tempfile.gettempdir(), 'dora_downloads'))
+# Overridable so containers can point this at a mounted/persistent volume
+DOWNLOAD_DIR = os.path.abspath(
+    os.environ.get('DOWNLOAD_DIR') or os.path.join(tempfile.gettempdir(), 'dora_downloads')
+)
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
@@ -99,6 +102,15 @@ def get_yt_dlp_opts():
 @app.route('/')
 def index():
     return render_template('index.html')
+
+@app.route('/healthz')
+def healthz():
+    """Lightweight liveness probe used by Docker health checks."""
+    return jsonify({
+        'status': 'ok',
+        'yt_dlp': bool(yt_dlp),
+        'download_dir': DOWNLOAD_DIR,
+    })
 
 @app.route('/api/analyze', methods=['POST'])
 def analyze():

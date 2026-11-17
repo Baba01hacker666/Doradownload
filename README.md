@@ -50,7 +50,7 @@ A modern, high-performance, and fully responsive Web Application that lets users
 
 3. **Install Dependencies**:
    ```bash
-   pip install yt-dlp flask flask-cors gallery-dl
+   pip install -r requirements.txt
    ```
 
 4. **Run the Application**:
@@ -63,11 +63,51 @@ A modern, high-performance, and fully responsive Web Application that lets users
 
 ---
 
+## 🐳 Running with Docker
+
+No local Python or `ffmpeg` install needed — the image ships both and runs as an unprivileged user.
+
+**Docker Compose (recommended):**
+
+```bash
+docker compose up -d --build
+# open http://localhost:5000
+docker compose logs -f      # only useful with ENABLE_LOGGING=true
+```
+
+**Plain Docker:**
+
+```bash
+docker build -t omnisave .
+docker run -d --name omnisave -p 5000:5000 \
+  -v omnisave-downloads:/downloads \
+  -e ENABLE_LOGGING=false \
+  omnisave
+```
+
+**Configuration (environment variables):**
+
+| Variable         | Default            | Description                                             |
+| ---------------- | ------------------ | ------------------------------------------------------- |
+| `PORT`           | `5000`             | Port the server listens on                              |
+| `HOST`           | `0.0.0.0`          | Bind address                                            |
+| `DOWNLOAD_DIR`   | `/downloads`       | Where temporary media is written (mount a volume here)  |
+| `ENABLE_LOGGING` | `false`            | Turn on request/download logging to stdout              |
+| `FLASK_DEBUG`    | `false`            | Debug mode (only when waitress is unavailable)          |
+
+The container exposes `GET /healthz` for liveness checks, and Docker's built-in
+`HEALTHCHECK` polls it every 30 seconds.
+
+---
+
 ## 📁 Project Structure
 
 ```
 Doradownload/
 ├── app.py                # Flask server API & yt-dlp downloader core
+├── Dockerfile            # Production image (ffmpeg + non-root + healthcheck)
+├── docker-compose.yml    # One-command local deployment with a downloads volume
+├── .dockerignore         # Keeps the build context small
 ├── README.md             # Project documentation
 ├── .gitignore            # Git exclusion rules
 ├── static/
