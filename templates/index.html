@@ -3,242 +3,260 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OmniSave - Universal Video & Image Downloader</title>
-    <meta name="description" content="Download high-quality videos, reels, photos, and audio from YouTube, Instagram, TikTok, Twitter/X, Pinterest, and 1000+ websites for free.">
-    <!-- Google Fonts -->
+    <title>OmniSave — Media Downloader</title>
+    <meta name="description" content="Download videos, reels, images, and MP3/M4A audio from YouTube, Instagram, TikTok, Twitter/X, Pinterest, Reddit, and more.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <!-- FontAwesome Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Custom CSS -->
     <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
-    <div class="glow-bg">
-        <div class="blob blob-1"></div>
-        <div class="blob blob-2"></div>
-        <div class="blob blob-3"></div>
-    </div>
-
-    <!-- Header / Navbar -->
     <header class="navbar">
         <div class="container nav-container">
-            <div class="brand">
-                <div class="brand-icon">
-                    <i class="fa-solid fa-cloud-arrow-down"></i>
-                </div>
-                <span class="brand-name">Omni<span class="highlight">Save</span></span>
-            </div>
-            <div class="nav-links">
-                <a href="#features" class="nav-link">Features</a>
-                <a href="#supported" class="nav-link">Platforms</a>
-                <button type="button" class="btn btn-outline" id="pasteHeaderBtn">
-                    <i class="fa-regular fa-clipboard"></i> Quick Paste
+            <a href="/" class="brand">
+                <span class="brand-mark"><i class="fa-solid fa-arrow-down"></i></span>
+                <span class="brand-name">OmniSave</span>
+            </a>
+
+            <nav class="nav-links" aria-label="Primary">
+                <a href="#specs" class="nav-link">Specs</a>
+                <a href="#supported" class="nav-link">Sites</a>
+                <a href="https://t.me/baba01mods" target="_blank" rel="noopener noreferrer" class="btn btn-telegram btn-sm">
+                    <i class="fa-brands fa-telegram"></i>
+                    <span>Join Telegram</span>
+                </a>
+                <button type="button" class="btn btn-ghost btn-sm" id="pasteHeaderBtn">
+                    <i class="fa-regular fa-clipboard"></i>
+                    <span>Paste</span>
                 </button>
-            </div>
+            </nav>
         </div>
     </header>
 
-    <!-- Main Hero Section -->
     <main class="main-content">
         <section class="hero-section">
-            <div class="container text-center">
-                <div class="badge-pill">
-                    <span class="pulse-dot"></span> 100% Free & Unlimited Media Downloader
+            <div class="container">
+                <div class="hero-header">
+                    <h1 class="hero-title">Video, audio, and clip downloader.</h1>
+                    <p class="hero-subtitle">
+                        Paste a link from YouTube, Instagram, TikTok, X, Reddit, Pinterest, or SoundCloud. Grab MP4 up to 4K, extract MP3/M4A, or trim a time range.
+                    </p>
                 </div>
-                <h1 class="hero-title">
-                    Download Any Video, Reel & Image <br>
-                    <span class="gradient-text">In Original HD & 4K Quality</span>
-                </h1>
-                <p class="hero-subtitle">
-                    Paste links from <strong>YouTube, Instagram Reels, TikTok, Twitter/X, Pinterest</strong> & 1,000+ sites. Instant MP4, MP3 & high-res image extraction.
-                </p>
 
-                <!-- Download Search Card -->
                 <div class="downloader-card">
-                    <form id="downloadForm" onsubmit="event.preventDefault(); analyzeUrl();">
+                    <form id="downloadForm" novalidate>
                         <div class="input-group">
-                            <div class="input-icon" id="platformDetectIcon">
+                            <div class="input-icon" id="platformDetectIcon" aria-hidden="true">
                                 <i class="fa-solid fa-link"></i>
                             </div>
-                            <input type="url" id="mediaUrl" placeholder="Paste YouTube, Instagram, TikTok, or photo link here..." required autocomplete="off">
-                            <button type="button" class="btn-clear" id="clearBtn" title="Clear input" style="display:none;">
+                            <input
+                                type="url"
+                                id="mediaUrl"
+                                placeholder="https://..."
+                                aria-label="Media URL"
+                                required
+                                autocomplete="off"
+                                spellcheck="false"
+                            >
+                            <button type="button" class="btn-clear" id="clearBtn" title="Clear input" aria-label="Clear input" hidden>
                                 <i class="fa-solid fa-xmark"></i>
                             </button>
-                            <button type="button" class="btn btn-secondary" id="pasteBtn">
-                                <i class="fa-regular fa-clipboard"></i> Paste
-                            </button>
-                            <button type="submit" class="btn btn-primary" id="fetchBtn">
-                                <span class="btn-text">Download</span>
-                                <i class="fa-solid fa-arrow-right"></i>
-                            </button>
+                            <div class="input-actions">
+                                <button type="button" class="btn btn-ghost" id="pasteBtn">
+                                    <i class="fa-regular fa-clipboard"></i>
+                                    <span>Paste</span>
+                                </button>
+                                <button type="submit" class="btn btn-primary" id="fetchBtn">
+                                    <span>Analyze</span>
+                                    <i class="fa-solid fa-arrow-right"></i>
+                                </button>
+                            </div>
                         </div>
                     </form>
 
-                    <!-- Supported Platform Quick Badges -->
-                    <div class="platform-badges" id="supported">
-                        <span class="badge" data-platform="youtube"><i class="fa-brands fa-youtube" style="color: #FF0000;"></i> YouTube</span>
-                        <span class="badge" data-platform="instagram"><i class="fa-brands fa-instagram" style="color: #E1306C;"></i> Instagram</span>
-                        <span class="badge" data-platform="tiktok"><i class="fa-brands fa-tiktok" style="color: #00F2FE;"></i> TikTok</span>
-                        <span class="badge" data-platform="twitter"><i class="fa-brands fa-twitter" style="color: #1DA1F2;"></i> Twitter / X</span>
-                        <span class="badge" data-platform="pinterest"><i class="fa-brands fa-pinterest" style="color: #E60023;"></i> Pinterest</span>
-                        <span class="badge" data-platform="facebook"><i class="fa-brands fa-facebook" style="color: #1877F2;"></i> Facebook</span>
-                    </div>
-                </div>
-
-                <!-- Loading State Spinner -->
-                <div class="loader-box" id="loaderBox" style="display: none;">
-                    <div class="spinner"></div>
-                    <p class="loader-text">Analyzing link and fetching high quality streams...</p>
-                </div>
-
-                <!-- Error Box -->
-                <div class="alert-error" id="errorBox" style="display: none;">
-                    <i class="fa-solid fa-circle-exclamation"></i>
-                    <span id="errorText">Failed to fetch link details. Please check the URL and try again.</span>
-                </div>
-
-                <!-- Result Card -->
-                <div class="result-card" id="resultCard" style="display: none;">
-                    <div class="result-header">
-                        <div class="platform-tag" id="resPlatformTag">
-                            <i class="fa-brands fa-youtube"></i> YouTube Video
-                        </div>
-                        <span class="duration-badge" id="resDuration"><i class="fa-regular fa-clock"></i> 03:45</span>
-                    </div>
-
-                    <div class="result-body">
-                        <div class="media-preview">
-                            <img id="resThumbnail" alt="Media Preview">
-                        </div>
-
-                        <div class="media-details">
-                            <h3 class="media-title" id="resTitle">Video Title Appears Here</h3>
-                            <p class="media-author" id="resAuthor"><i class="fa-solid fa-user"></i> Creator Name</p>
-
-                            <!-- Video / Audio Trimmer Tool -->
-                            <div class="trimmer-card">
-                                <div class="trimmer-header" onclick="toggleTrimmer()">
-                                    <span class="trimmer-title"><i class="fa-solid fa-scissors" style="color: var(--secondary)"></i> Cut Specific Video/Audio Segment</span>
-                                    <i class="fa-solid fa-chevron-down" id="trimmerChevron"></i>
-                                </div>
-                                <div class="trimmer-body" id="trimmerBody" style="display: none;">
-                                    <p class="trimmer-hint">Specify start and end times to download ONLY that clip without fetching the full video:</p>
-                                    <div class="trimmer-inputs">
-                                        <div class="trim-field">
-                                            <label for="trimStart"><i class="fa-regular fa-circle-play"></i> Start Time</label>
-                                            <input type="text" id="trimStart" placeholder="0:00 or sec (e.g. 0:15)">
-                                        </div>
-                                        <div class="trim-field">
-                                            <label for="trimEnd"><i class="fa-regular fa-circle-stop"></i> End Time</label>
-                                            <input type="text" id="trimEnd" placeholder="0:30 or sec (e.g. 1:45)">
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Tabs for Video vs Audio vs Info vs Photos -->
-                            <div class="tab-buttons">
-                                <button type="button" class="tab-btn active" onclick="switchTab('video')">
-                                    <i class="fa-solid fa-video"></i> Video Formats
-                                </button>
-                                <button type="button" class="tab-btn" onclick="switchTab('audio')">
-                                    <i class="fa-solid fa-music"></i> Audio (MP3)
-                                </button>
-                                <button type="button" class="tab-btn" onclick="switchTab('info')">
-                                    <i class="fa-solid fa-circle-info"></i> Video Details
-                                </button>
-                                <button type="button" class="tab-btn" id="imagesTabBtn" style="display:none;" onclick="switchTab('images')">
-                                    <i class="fa-solid fa-image"></i> Photos (<span id="imgCount">0</span>)
-                                </button>
-                            </div>
-
-                            <!-- Format Lists & Info Panel -->
-                            <div class="tab-content active" id="videoTab">
-                                <div class="formats-grid" id="videoFormatsList">
-                                    <!-- Dynamic format buttons -->
-                                </div>
-                            </div>
-
-                            <div class="tab-content" id="audioTab">
-                                <div class="formats-grid" id="audioFormatsList">
-                                    <!-- Dynamic audio buttons -->
-                                </div>
-                            </div>
-
-                            <div class="tab-content" id="infoTab">
-                                <div class="info-details-box">
-                                    <div class="info-stats">
-                                        <span class="info-badge" id="infoViews"><i class="fa-solid fa-eye"></i> Views: N/A</span>
-                                        <span class="info-badge" id="infoDate"><i class="fa-regular fa-calendar"></i> Published: N/A</span>
-                                    </div>
-                                    <h4 class="info-heading">Description</h4>
-                                    <div class="info-desc" id="infoDescription">Video description loading...</div>
-                                </div>
-                            </div>
-
-                            <div class="tab-content" id="imagesTab">
-                                <div class="images-grid" id="imagesList">
-                                    <!-- Dynamic image cards -->
-                                </div>
-                            </div>
+                    <div class="supported-bar" id="supported">
+                        <span class="supported-label">Supported</span>
+                        <div class="platform-list">
+                            <span class="platform-chip"><i class="fa-brands fa-youtube"></i> YouTube</span>
+                            <span class="platform-chip"><i class="fa-brands fa-instagram"></i> Instagram</span>
+                            <span class="platform-chip"><i class="fa-brands fa-tiktok"></i> TikTok</span>
+                            <span class="platform-chip"><i class="fa-brands fa-twitter"></i> Twitter / X</span>
+                            <span class="platform-chip"><i class="fa-brands fa-reddit"></i> Reddit</span>
+                            <span class="platform-chip"><i class="fa-brands fa-pinterest"></i> Pinterest</span>
+                            <span class="platform-chip"><i class="fa-brands fa-facebook"></i> Facebook</span>
+                            <span class="platform-chip"><i class="fa-brands fa-soundcloud"></i> SoundCloud</span>
                         </div>
                     </div>
                 </div>
 
-                <!-- Download Progress Bar Overlay -->
-                <div class="download-progress-box" id="progressBox" style="display: none;">
+                <!-- Analyze Spinner -->
+                <div class="status-panel" id="loaderBox" hidden>
+                    <div class="spinner" aria-hidden="true"></div>
+                    <p class="status-text">Inspecting link and listing available streams...</p>
+                </div>
+
+                <!-- Error Alert -->
+                <div class="alert-error" id="errorBox" role="alert" hidden>
+                    <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+                    <span id="errorText">Failed to fetch link details.</span>
+                </div>
+
+                <!-- Download Status Bar -->
+                <div class="download-progress-box" id="progressBox" role="status" hidden>
                     <div class="progress-info">
-                        <span id="progressStatusText">Downloading your file...</span>
-                        <span id="progressPercent">0%</span>
+                        <span id="progressStatusText">Preparing file...</span>
+                        <span class="mono progress-meta" id="progressPercent">Working</span>
                     </div>
                     <div class="progress-bar-bg">
                         <div class="progress-bar-fill" id="progressFill"></div>
                     </div>
+                    <div class="progress-footer" id="progressFooter" hidden>
+                        <a id="manualDownloadLink" class="manual-link" href="#">
+                            <i class="fa-solid fa-download"></i> Save file manually
+                        </a>
+                    </div>
                 </div>
 
+                <!-- Result Card -->
+                <article class="result-card" id="resultCard" hidden>
+                    <div class="result-header">
+                        <div class="platform-tag" id="resPlatformTag">
+                            <i class="fa-solid fa-globe"></i> Media
+                        </div>
+                        <div class="header-meta">
+                            <span class="meta-chip mono" id="ffmpegBadge" hidden>
+                                <i class="fa-solid fa-triangle-exclamation"></i> FFmpeg missing (M4A only)
+                            </span>
+                            <span class="duration-badge mono" id="resDuration" hidden>
+                                <i class="fa-regular fa-clock"></i> 0:00
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="result-body">
+                        <div class="media-preview" id="mediaPreviewBox">
+                            <img id="resThumbnail" alt="Media thumbnail" loading="lazy">
+                        </div>
+
+                        <div class="media-details">
+                            <h2 class="media-title" id="resTitle">Media Title</h2>
+                            <p class="media-author" id="resAuthor">
+                                <i class="fa-solid fa-user"></i> <span>Creator</span>
+                            </p>
+
+                            <!-- Trim Controls -->
+                            <div class="trimmer-card">
+                                <button type="button" class="trimmer-header" id="trimmerToggle" aria-expanded="false" aria-controls="trimmerBody">
+                                    <span class="trimmer-title">
+                                        <i class="fa-solid fa-scissors"></i> Trim clip range (optional)
+                                    </span>
+                                    <i class="fa-solid fa-chevron-down trimmer-chevron" id="trimmerChevron"></i>
+                                </button>
+                                <div class="trimmer-body" id="trimmerBody" hidden>
+                                    <p class="trimmer-hint">Leave blank to grab the full file. Accepts <span class="mono">HH:MM:SS</span>, <span class="mono">MM:SS</span>, or seconds.</p>
+                                    <div class="trimmer-inputs">
+                                        <div class="trim-field">
+                                            <label for="trimStart">Start</label>
+                                            <input type="text" id="trimStart" class="mono" placeholder="0:15" autocomplete="off">
+                                        </div>
+                                        <div class="trim-field">
+                                            <label for="trimEnd">End</label>
+                                            <input type="text" id="trimEnd" class="mono" placeholder="1:45" autocomplete="off">
+                                        </div>
+                                        <button type="button" class="btn btn-ghost btn-sm trim-clear-btn" id="clearTrimBtn">Reset</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Tabs -->
+                            <div class="tab-buttons" role="tablist">
+                                <button type="button" class="tab-btn active" role="tab" data-tab="video" aria-selected="true">
+                                    <i class="fa-solid fa-video"></i> Video
+                                </button>
+                                <button type="button" class="tab-btn" role="tab" data-tab="audio" aria-selected="false">
+                                    <i class="fa-solid fa-music"></i> Audio
+                                </button>
+                                <button type="button" class="tab-btn" role="tab" data-tab="info" aria-selected="false">
+                                    <i class="fa-solid fa-circle-info"></i> Details
+                                </button>
+                                <button type="button" class="tab-btn" role="tab" data-tab="images" id="imagesTabBtn" aria-selected="false" hidden>
+                                    <i class="fa-solid fa-image"></i> Photos (<span id="imgCount">0</span>)
+                                </button>
+                            </div>
+
+                            <!-- Tab Panels -->
+                            <div class="tab-content active" id="tab-video" role="tabpanel">
+                                <div class="formats-list" id="videoFormatsList"></div>
+                            </div>
+
+                            <div class="tab-content" id="tab-audio" role="tabpanel">
+                                <div class="formats-list" id="audioFormatsList"></div>
+                            </div>
+
+                            <div class="tab-content" id="tab-info" role="tabpanel">
+                                <div class="info-details-box">
+                                    <div class="info-stats">
+                                        <span class="info-badge mono" id="infoViews"><i class="fa-solid fa-eye"></i> Views: N/A</span>
+                                        <span class="info-badge mono" id="infoDate"><i class="fa-regular fa-calendar"></i> Published: N/A</span>
+                                    </div>
+                                    <div class="info-desc" id="infoDescription">No description provided.</div>
+                                </div>
+                            </div>
+
+                            <div class="tab-content" id="tab-images" role="tabpanel">
+                                <div class="images-grid" id="imagesList"></div>
+                            </div>
+                        </div>
+                    </div>
+                </article>
             </div>
         </section>
 
-        <!-- Features Showcase Section -->
-        <section class="features-section" id="features">
+        <!-- Minimal Spec Strip -->
+        <section class="specs-section" id="specs">
             <div class="container">
-                <h2 class="section-title text-center">Why Choose <span class="gradient-text">OmniSave</span>?</h2>
-                <div class="features-grid">
-                    <div class="feature-card">
-                        <div class="feature-icon"><i class="fa-solid fa-scissors"></i></div>
-                        <h3>Smart Segment Trimmer</h3>
-                        <p>Cut and download any video clip or audio segment directly from the web without downloading full files.</p>
+                <div class="specs-grid">
+                    <div class="spec-item">
+                        <span class="spec-label mono">01 / VIDEO</span>
+                        <h3 class="spec-title">Up to 4K MP4</h3>
+                        <p class="spec-desc">Automatically merges separate HD/4K video and audio tracks when FFmpeg is installed.</p>
                     </div>
-                    <div class="feature-card">
-                        <div class="feature-icon"><i class="fa-solid fa-bolt"></i></div>
-                        <h3>Ultra Fast Downloads</h3>
-                        <p>Direct line stream connection ensures highest speed without server throttle limits.</p>
+                    <div class="spec-item">
+                        <span class="spec-label mono">02 / AUDIO</span>
+                        <h3 class="spec-title">MP3 & Native M4A</h3>
+                        <p class="spec-desc">Convert to 128, 192, or 320 kbps MP3 with metadata tags, or save direct M4A audio.</p>
                     </div>
-                    <div class="feature-card">
-                        <div class="feature-icon"><i class="fa-solid fa-sliders"></i></div>
-                        <h3>Multiple Quality Levels</h3>
-                        <p>Choose between 4K 2160p, 1080p Full HD, 720p, or save data with smaller MP4 sizes.</p>
+                    <div class="spec-item">
+                        <span class="spec-label mono">03 / TRIM</span>
+                        <h3 class="spec-title">Range Cutting</h3>
+                        <p class="spec-desc">Download only a start-to-end clip segment without pulling the full stream.</p>
                     </div>
-                    <div class="feature-card">
-                        <div class="feature-icon"><i class="fa-solid fa-compact-disc"></i></div>
-                        <h3>Audio MP3 Extractor</h3>
-                        <p>Instantly turn videos into high quality 320kbps MP3 audio files with one click.</p>
+                    <div class="spec-item">
+                        <span class="spec-label mono">04 / CLEANUP</span>
+                        <h3 class="spec-title">Auto-Expiring Temp</h3>
+                        <p class="spec-desc">Output files are cleaned up automatically in the background after their TTL expires.</p>
                     </div>
                 </div>
             </div>
         </section>
     </main>
 
-    <!-- Footer -->
     <footer class="footer">
-        <div class="container text-center">
-            <p>&copy; 2026 OmniSave Downloader. Free online video and image saver.</p>
+        <div class="container footer-inner">
+            <div class="footer-brand">
+                <span class="footer-copy">&copy; 2026 OmniSave</span>
+                <span class="footer-sep" aria-hidden="true">/</span>
+                <span class="footer-credit">Made by <strong>Doraemon Cyber Team</strong></span>
+            </div>
+
+            <a href="https://t.me/baba01mods" target="_blank" rel="noopener noreferrer" class="telegram-footer-link">
+                <i class="fa-brands fa-telegram"></i>
+                <span class="mono">t.me/baba01mods</span>
+            </a>
         </div>
     </footer>
 
-    <!-- JS -->
     <script src="/static/js/main.js"></script>
 </body>
 </html>
