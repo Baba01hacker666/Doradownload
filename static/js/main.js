@@ -1,8 +1,10 @@
-// OmniSave Frontend JavaScript
+// OmniSave Frontend JavaScript (with SSE live progress + polling fallback)
 
 let currentAnalysisData = null;
 let isDownloading = false;
 let progressHideTimer = null;
+let activeEventSource = null;
+let activePollTimer = null;
 
 const PLATFORM_ICON_MAP = {
     youtube: 'fa-brands fa-youtube',
@@ -107,6 +109,25 @@ function safeHttpUrl(rawUrl) {
     return null;
 }
 
+function formatBytes(bytes) {
+    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return null;
+    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${Math.round(bytes)} B`;
+}
+
+function formatEta(seconds) {
+    if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return null;
+    const total = Math.round(seconds);
+    const hrs = Math.floor(total / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (hrs > 0) return `${hrs}h ${String(mins).padStart(2, '0')}m`;
+    if (mins > 0) return `${mins}m ${String(secs).padStart(2, '0')}s`;
+    return `${secs}s`;
+}
+
 function hostMatches(hostname, domain) {
     return hostname === domain || hostname.endsWith(`.${domain}`);
 }
@@ -181,6 +202,17 @@ function setDownloadButtonsDisabled(disabled) {
     });
 }
 
+function stopProgressTracking() {
+    if (activeEventSource) {
+        activeEventSource.close();
+        activeEventSource = null;
+    }
+    if (activePollTimer) {
+        clearTimeout(activePollTimer);
+        activePollTimer = null;
+    }
+}
+
 async function analyzeUrl() {
     const url = document.getElementById('mediaUrl').value.trim();
     if (!url) {
@@ -236,17 +268,14 @@ function renderResult(data) {
     const resTitle = document.getElementById('resTitle');
     const resAuthor = document.getElementById('resAuthor');
 
-    // Platform badge
     const pf = data.platform || { name: 'Web Media', icon: 'globe', color: '#98A2B3' };
     const pfIcon = document.createElement('i');
     pfIcon.className = PLATFORM_ICON_MAP[pf.icon] || PLATFORM_ICON_MAP.globe;
     pfIcon.style.color = pf.color || '#98A2B3';
     resPlatformTag.replaceChildren(pfIcon, document.createTextNode(` ${pf.name}`));
 
-    // FFmpeg status warning badge
     ffmpegBadge.hidden = data.ffmpeg_available !== false;
 
-    // Duration
     if (data.duration) {
         const clockIcon = document.createElement('i');
         clockIcon.className = 'fa-regular fa-clock';
@@ -256,7 +285,6 @@ function renderResult(data) {
         resDuration.hidden = true;
     }
 
-    // Thumbnail (hide box if missing or invalid)
     const thumbUrl = safeHttpUrl(data.thumbnail);
     if (thumbUrl) {
         resThumbnail.src = thumbUrl;
@@ -266,7 +294,6 @@ function renderResult(data) {
         previewBox.hidden = true;
     }
 
-    // Title & creator
     resTitle.textContent = data.title || 'Media Download';
     const userIcon = document.createElement('i');
     userIcon.className = 'fa-solid fa-user';
@@ -274,11 +301,9 @@ function renderResult(data) {
     authorSpan.textContent = data.uploader || 'Unknown Creator';
     resAuthor.replaceChildren(userIcon, authorSpan);
 
-    // Clear previous trim inputs on new URL
     document.getElementById('trimStart').value = '';
     document.getElementById('trimEnd').value = '';
 
-    // Video formats
     const videoList = document.getElementById('videoFormatsList');
     videoList.replaceChildren();
     (data.video_formats || []).forEach((fmt) => {
@@ -293,12 +318,8 @@ function renderResult(data) {
         resTag.textContent = fmt.resolution || 'Video';
         info.appendChild(resTag);
 
-        if (fmt.ext) {
-            info.appendChild(createMetaTag(fmt.ext));
-        }
-        if (fmt.size) {
-            info.appendChild(createMetaTag(fmt.size));
-        }
+        if (fmt.ext) info.appendChild(createMetaTag(fmt.ext));
+        if (fmt.size) info.appendChild(createMetaTag(fmt.size));
         if (fmt.has_audio === false && data.ffmpeg_available === false) {
             info.appendChild(createMetaTag('no audio', 'is-warn'));
         }
@@ -315,7 +336,6 @@ function renderResult(data) {
         videoList.appendChild(row);
     });
 
-    // Audio formats
     const audioList = document.getElementById('audioFormatsList');
     audioList.replaceChildren();
     (data.audio_formats || []).forEach((fmt) => {
@@ -331,17 +351,13 @@ function renderResult(data) {
         resTag.textContent = fmt.resolution || (fmt.ext || 'audio').toUpperCase();
         info.appendChild(resTag);
 
-        if (fmt.ext) {
-            info.appendChild(createMetaTag(fmt.ext));
-        }
+        if (fmt.ext) info.appendChild(createMetaTag(fmt.ext));
         if (fmt.bitrate) {
             info.appendChild(createMetaTag(`${fmt.bitrate} kbps`));
         } else if (fmt.ext === 'm4a') {
             info.appendChild(createMetaTag('original'));
         }
-        if (unavailable) {
-            info.appendChild(createMetaTag('needs ffmpeg', 'is-warn'));
-        }
+        if (unavailable) info.appendChild(createMetaTag('needs ffmpeg', 'is-warn'));
 
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -351,11 +367,7 @@ function renderResult(data) {
 
         const icon = document.createElement('i');
         icon.className = 'fa-solid fa-music';
-        const label = unavailable
-            ? 'Unavailable'
-            : fmt.ext === 'mp3'
-                ? 'Save MP3'
-                : 'Save M4A';
+        const label = unavailable ? 'Unavailable' : (fmt.ext === 'mp3' ? 'Save MP3' : 'Save M4A');
         btn.append(icon, document.createTextNode(` ${label}`));
         btn.addEventListener('click', () => triggerDownload(fmt.format_id, 'audio', fmt.bitrate || null));
 
@@ -363,7 +375,6 @@ function renderResult(data) {
         audioList.appendChild(row);
     });
 
-    // Details tab
     const eyeIcon = document.createElement('i');
     eyeIcon.className = 'fa-solid fa-eye';
     document.getElementById('infoViews').replaceChildren(
@@ -381,7 +392,6 @@ function renderResult(data) {
     document.getElementById('infoDescription').textContent =
         data.description || 'No description provided.';
 
-    // Gallery images tab
     const images = Array.isArray(data.images) ? data.images : [];
     const imagesTabBtn = document.getElementById('imagesTabBtn');
     const imagesList = document.getElementById('imagesList');
@@ -418,53 +428,224 @@ function renderResult(data) {
         imagesTabBtn.hidden = true;
     }
 
-    // Always start on the Video tab for each fresh link
     switchTab('video');
     resultCard.hidden = false;
     resultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
+function getProgressEls() {
+    return {
+        box: document.getElementById('progressBox'),
+        statusText: document.getElementById('progressStatusText'),
+        percentText: document.getElementById('progressPercent'),
+        fill: document.getElementById('progressFill'),
+        stats: document.getElementById('progressStats'),
+        footer: document.getElementById('progressFooter'),
+        manualLink: document.getElementById('manualDownloadLink'),
+    };
+}
+
+function renderProgress(snapshot) {
+    const els = getProgressEls();
+    els.statusText.textContent = snapshot.stage || 'Processing...';
+
+    const hasPercent = typeof snapshot.percent === 'number' && Number.isFinite(snapshot.percent);
+    if (snapshot.indeterminate || !hasPercent) {
+        els.fill.classList.add('is-indeterminate');
+        els.fill.style.width = '';
+        els.percentText.textContent = snapshot.status === 'processing' ? 'FFmpeg' : 'Working';
+    } else {
+        els.fill.classList.remove('is-indeterminate');
+        els.fill.style.width = `${Math.min(100, Math.max(0, snapshot.percent))}%`;
+        els.percentText.textContent = `${Math.round(snapshot.percent)}%`;
+    }
+
+    if (els.stats) {
+        const parts = [];
+        const dl = formatBytes(snapshot.downloaded_bytes);
+        const total = formatBytes(snapshot.total_bytes);
+        if (dl && total) parts.push(`${dl} / ${total}`);
+        else if (dl) parts.push(dl);
+
+        const speed = formatBytes(snapshot.speed);
+        if (speed) parts.push(`${speed}/s`);
+
+        const eta = formatEta(snapshot.eta);
+        if (eta !== null && snapshot.status === 'downloading') parts.push(`ETA ${eta}`);
+
+        if (parts.length > 0) {
+            els.stats.textContent = parts.join(' · ');
+            els.stats.hidden = false;
+        } else {
+            els.stats.hidden = true;
+        }
+    }
+}
+
+function finishProgressError(message) {
+    stopProgressTracking();
+    const els = getProgressEls();
+    els.box.classList.add('is-error');
+    els.fill.classList.remove('is-indeterminate');
+    els.fill.style.width = '100%';
+    els.fill.style.backgroundColor = 'var(--danger)';
+    els.statusText.textContent = message || 'Download failed.';
+    els.percentText.textContent = 'Error';
+    if (els.stats) els.stats.hidden = true;
+    isDownloading = false;
+    setDownloadButtonsDisabled(false);
+}
+
+function finishProgressSuccess(result) {
+    stopProgressTracking();
+    const els = getProgressEls();
+    els.box.classList.add('is-done');
+    els.fill.classList.remove('is-indeterminate');
+    els.fill.style.width = '100%';
+    els.fill.style.backgroundColor = 'var(--success)';
+    els.statusText.textContent = `Ready: ${result.download_name || 'file'}`;
+    els.percentText.textContent = result.file_size_label || 'Done';
+    if (els.stats) els.stats.hidden = true;
+
+    const safeDlUrl = safeHttpUrl(result.download_url);
+    if (safeDlUrl) {
+        els.manualLink.href = safeDlUrl;
+        els.manualLink.download = result.download_name || '';
+        els.footer.hidden = false;
+
+        const anchor = document.createElement('a');
+        anchor.href = safeDlUrl;
+        anchor.download = result.download_name || '';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+    }
+
+    isDownloading = false;
+    setDownloadButtonsDisabled(false);
+
+    progressHideTimer = setTimeout(() => {
+        if (!isDownloading) {
+            els.box.hidden = true;
+        }
+    }, 12000);
+}
+
+function pollJobStatus(statusUrl, retriesLeft = 5) {
+    activePollTimer = setTimeout(async () => {
+        try {
+            const response = await fetch(statusUrl, { cache: 'no-store' });
+            if (!response.ok) {
+                if (response.status === 404) {
+                    finishProgressError('Download job expired on the server.');
+                    return;
+                }
+                throw new Error(`HTTP ${response.status}`);
+            }
+
+            const snapshot = await response.json();
+            if (snapshot.status === 'completed' && snapshot.result) {
+                finishProgressSuccess(snapshot.result);
+                return;
+            }
+            if (snapshot.status === 'error') {
+                finishProgressError(snapshot.error || 'Download failed.');
+                return;
+            }
+
+            renderProgress(snapshot);
+            pollJobStatus(statusUrl, 5);
+        } catch {
+            if (retriesLeft > 0) {
+                pollJobStatus(statusUrl, retriesLeft - 1);
+            } else {
+                finishProgressError('Lost connection while checking download status.');
+            }
+        }
+    }, 1200);
+}
+
+function trackJobProgress(streamUrl, statusUrl) {
+    if (typeof EventSource === 'undefined' || !streamUrl) {
+        pollJobStatus(statusUrl);
+        return;
+    }
+
+    const es = new EventSource(streamUrl);
+    activeEventSource = es;
+    let settled = false;
+
+    es.addEventListener('progress', (event) => {
+        try {
+            const snapshot = JSON.parse(event.data);
+            renderProgress(snapshot);
+        } catch {
+            // Ignore malformed progress tick
+        }
+    });
+
+    es.addEventListener('complete', (event) => {
+        settled = true;
+        try {
+            const snapshot = JSON.parse(event.data);
+            if (snapshot.result) {
+                finishProgressSuccess(snapshot.result);
+            } else {
+                finishProgressError('Download finished without file info.');
+            }
+        } catch {
+            pollJobStatus(statusUrl);
+        }
+    });
+
+    es.addEventListener('failed', (event) => {
+        settled = true;
+        try {
+            const snapshot = JSON.parse(event.data);
+            finishProgressError(snapshot.error || 'Download failed.');
+        } catch {
+            finishProgressError('Download failed.');
+        }
+    });
+
+    es.onerror = () => {
+        if (settled) return;
+        es.close();
+        if (activeEventSource === es) activeEventSource = null;
+        // Seamless fallback if Cloudflare/network closes the SSE stream mid-job
+        pollJobStatus(statusUrl);
+    };
+}
+
 async function triggerDownload(formatId, mediaType, bitrate) {
     if (!currentAnalysisData || isDownloading) return;
 
-    const progressBox = document.getElementById('progressBox');
-    const statusText = document.getElementById('progressStatusText');
-    const progressPercent = document.getElementById('progressPercent');
-    const progressFill = document.getElementById('progressFill');
-    const progressFooter = document.getElementById('progressFooter');
-    const manualDownloadLink = document.getElementById('manualDownloadLink');
-
-    const startTime = document.getElementById('trimStart').value.trim() || null;
-    const endTime = document.getElementById('trimEnd').value.trim() || null;
-    const isSegment = Boolean(startTime || endTime);
-
+    stopProgressTracking();
     if (progressHideTimer) {
         clearTimeout(progressHideTimer);
         progressHideTimer = null;
     }
 
+    const els = getProgressEls();
+    const startTime = document.getElementById('trimStart').value.trim() || null;
+    const endTime = document.getElementById('trimEnd').value.trim() || null;
+
     isDownloading = true;
     setDownloadButtonsDisabled(true);
 
-    progressBox.className = 'download-progress-box';
-    progressBox.hidden = false;
-    progressFooter.hidden = true;
-    progressFill.style.backgroundColor = '';
-    progressFill.style.width = '';
-    progressFill.classList.add('is-indeterminate');
-
-    if (isSegment) {
-        statusText.textContent = 'Cutting and processing clip segment...';
-    } else if (mediaType === 'audio') {
-        statusText.textContent = bitrate ? `Extracting MP3 (${bitrate} kbps)...` : 'Extracting M4A audio...';
-    } else {
-        statusText.textContent = 'Downloading and preparing video...';
-    }
-    progressPercent.textContent = 'Processing';
-    progressBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    els.box.className = 'download-progress-box';
+    els.box.hidden = false;
+    els.footer.hidden = true;
+    if (els.stats) els.stats.hidden = true;
+    els.fill.style.backgroundColor = '';
+    els.fill.style.width = '';
+    els.fill.classList.add('is-indeterminate');
+    els.statusText.textContent = 'Starting download job...';
+    els.percentText.textContent = 'Queued';
+    els.box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
     try {
-        const response = await fetch('/api/download', {
+        const response = await fetch('/api/download/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -484,51 +665,13 @@ async function triggerDownload(formatId, mediaType, bitrate) {
             data = {};
         }
 
-        progressFill.classList.remove('is-indeterminate');
-
-        if (!response.ok || data.error) {
-            progressBox.classList.add('is-error');
-            progressFill.style.width = '100%';
-            progressFill.style.backgroundColor = 'var(--danger)';
-            statusText.textContent = data.error || `Download failed (HTTP ${response.status}).`;
-            progressPercent.textContent = 'Error';
+        if (!response.ok || data.error || !data.job_id) {
+            finishProgressError(data.error || `Could not start download (HTTP ${response.status}).`);
             return;
         }
 
-        progressBox.classList.add('is-done');
-        progressFill.style.width = '100%';
-        progressFill.style.backgroundColor = 'var(--success)';
-        statusText.textContent = `Ready: ${data.download_name || 'file'}`;
-        progressPercent.textContent = data.file_size_label || 'Done';
-
-        const safeDlUrl = safeHttpUrl(data.download_url);
-        if (safeDlUrl) {
-            manualDownloadLink.href = safeDlUrl;
-            manualDownloadLink.download = data.download_name || '';
-            progressFooter.hidden = false;
-
-            const anchor = document.createElement('a');
-            anchor.href = safeDlUrl;
-            anchor.download = data.download_name || '';
-            document.body.appendChild(anchor);
-            anchor.click();
-            anchor.remove();
-        }
-
-        progressHideTimer = setTimeout(() => {
-            if (!isDownloading) {
-                progressBox.hidden = true;
-            }
-        }, 12000);
+        trackJobProgress(data.stream_url, data.status_url);
     } catch {
-        progressFill.classList.remove('is-indeterminate');
-        progressBox.classList.add('is-error');
-        progressFill.style.width = '100%';
-        progressFill.style.backgroundColor = 'var(--danger)';
-        statusText.textContent = 'Download failed due to a network error.';
-        progressPercent.textContent = 'Error';
-    } finally {
-        isDownloading = false;
-        setDownloadButtonsDisabled(false);
+        finishProgressError('Download failed due to a network error.');
     }
 }
