@@ -1,11 +1,15 @@
+import asyncio
 import os
+import time
+from collections.abc import AsyncIterable
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, field_validator
@@ -21,14 +25,37 @@ from backend.config import (
     STATIC_DIR,
     TEMPLATE_DIR,
 )
+from backend.jobs import (
+    JOB_ID_RE,
+    create_job,
+    get_job,
+    shutdown_jobs,
+    start_download_job,
+)
 from backend.ytdlp_service import (
     ServiceError,
     YTDLP_AVAILABLE,
     analyze_media,
     download_media,
+    execute_download,
+    validate_download_request,
 )
 
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
+
+
+def static_url(path: str) -> str:
+    clean_path = path.lstrip('/')
+    file_path = STATIC_DIR / clean_path
+    try:
+        version = int(file_path.stat().st_mtime)
+    except OSError:
+        version = 0
+    return f'/static/{clean_path}?v={version}'
+
+
+templates.env.globals['static_url'] = static_url
+
 router = APIRouter()
 
 
@@ -79,6 +106,12 @@ class DownloadRequest(BaseModel):
         return value
 
 
+def _require_job(job_id: str) -> str:
+    if not JOB_ID_RE.fullmatch(job_id) or get_job(job_id) is None:
+        raise HTTPException(status_code=404, detail='Download job not found or expired')
+    return job_id
+
+
 @router.get('/', response_class=HTMLResponse, include_in_schema=False)
 async def index(request: Request):
     return templates.TemplateResponse(request=request, name='index.html')
@@ -86,7 +119,6 @@ async def index(request: Request):
 
 @router.get('/healthz')
 async def healthz():
-    """Lightweight liveness probe used by Docker health checks."""
     return {
         'status': 'ok',
         'yt_dlp': YTDLP_AVAILABLE,
@@ -97,13 +129,11 @@ async def healthz():
 
 @router.post('/api/analyze')
 def analyze(payload: AnalyzeRequest):
-    # Plain def: FastAPI runs blocking yt-dlp extraction in a worker threadpool
     return analyze_media(payload.url)
 
 
 @router.post('/api/download')
 def download(payload: DownloadRequest):
-    # Plain def: FastAPI runs blocking yt-dlp/ffmpeg work in a worker threadpool
     return download_media(
         url=payload.url,
         format_id=payload.format_id,
@@ -112,6 +142,85 @@ def download(payload: DownloadRequest):
         start_time=payload.start_time,
         end_time=payload.end_time,
     )
+
+
+@router.post('/api/download/start', status_code=202)
+def download_start(payload: DownloadRequest):
+    params = validate_download_request(
+        url=payload.url,
+        format_id=payload.format_id,
+        media_type=payload.type,
+        bitrate=payload.bitrate,
+        start_time=payload.start_time,
+        end_time=payload.end_time,
+    )
+
+    initial_stage = (
+        'Trimming clip via FFmpeg...'
+        if params['is_trimming']
+        else (
+            'Preparing audio extraction...'
+            if params['media_type'] == 'audio'
+            else 'Starting download...'
+        )
+    )
+    job_id = create_job(initial_stage=initial_stage, indeterminate=True)
+
+    start_download_job(
+        job_id,
+        lambda on_progress: execute_download(params, progress_callback=on_progress),
+        error_types=(ServiceError,),
+    )
+
+    return {
+        'success': True,
+        'job_id': job_id,
+        'stream_url': f'/api/download/events/{job_id}',
+        'status_url': f'/api/download/status/{job_id}',
+    }
+
+
+@router.get('/api/download/status/{job_id}')
+async def download_status(job_id: str = Depends(_require_job)):
+    snapshot = get_job(job_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail='Download job not found or expired')
+    return snapshot
+
+
+@router.get('/api/download/events/{job_id}', response_class=EventSourceResponse)
+async def download_events(
+    request: Request,
+    job_id: str = Depends(_require_job),
+) -> AsyncIterable[ServerSentEvent]:
+    last_seq = -1
+    last_emit = time.monotonic()
+
+    while True:
+        if await request.is_disconnected():
+            break
+
+        snapshot = get_job(job_id)
+        if snapshot is None:
+            yield ServerSentEvent(event='failed', data={'error': 'Download job expired'})
+            break
+
+        if snapshot['seq'] != last_seq:
+            last_seq = snapshot['seq']
+            last_emit = time.monotonic()
+            status = snapshot['status']
+            if status == 'completed':
+                yield ServerSentEvent(event='complete', data=snapshot)
+                break
+            if status == 'error':
+                yield ServerSentEvent(event='failed', data=snapshot)
+                break
+            yield ServerSentEvent(event='progress', data=snapshot)
+        elif (time.monotonic() - last_emit) >= 12.0:
+            last_emit = time.monotonic()
+            yield ServerSentEvent(comment='keepalive')
+
+        await asyncio.sleep(0.25)
 
 
 @router.get('/api/get_file/{file_id}')
@@ -147,6 +256,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        shutdown_jobs()
         stop_cleanup_thread()
 
 
