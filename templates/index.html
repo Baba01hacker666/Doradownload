@@ -3,10 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OmniSave - Universal Video, MP3 & Image Downloader</title>
-    <meta name="description" content="Download high-quality videos, MP3 audio, reels and photos from YouTube, Instagram, TikTok, Twitter/X, Pinterest and 1,000+ websites for free.">
-    <meta name="theme-color" content="#0A0E13">
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310B981'/%3E%3Cpath d='M32 14v22m0 0l-9-9m9 9l9-9M18 46h28' stroke='%2306281E' stroke-width='6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+    <title>OmniSave - Universal Video & Image Downloader</title>
+    <meta name="description" content="Download high-quality videos, reels, photos, and audio from YouTube, Instagram, TikTok, Twitter/X, Pinterest, and 1000+ websites for free.">
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -36,7 +34,7 @@
                 <a href="#features" class="nav-link">Features</a>
                 <a href="#supported" class="nav-link">Platforms</a>
                 <a href="#faq" class="nav-link">FAQ</a>
-                <button type="button" class="btn btn-outline" id="pasteHeaderBtn">
+                <button class="btn btn-outline" id="pasteHeaderBtn">
                     <i class="fa-regular fa-clipboard"></i> Quick Paste
                 </button>
             </div>
@@ -51,16 +49,16 @@
                     <span class="pulse-dot"></span> 100% Free & Unlimited Media Downloader
                 </div>
                 <h1 class="hero-title">
-                    Download Any Video, MP3 & Image <br>
+                    Download Any Video, Reel & Image <br>
                     <span class="gradient-text">In Original HD & 4K Quality</span>
                 </h1>
                 <p class="hero-subtitle">
-                    Paste links from <strong>YouTube, Instagram Reels, TikTok, Twitter/X, Pinterest</strong> & 1,000+ sites. Instant MP4, MP3 (320kbps), M4A, Opus, WAV & high-res image extraction.
+                    Paste links from <strong>YouTube, Instagram Reels, TikTok, Twitter/X, Pinterest</strong> & 1,000+ sites. Instant MP4, MP3 & high-res image extraction.
                 </p>
 
                 <!-- Download Search Card -->
                 <div class="downloader-card">
-                    <form id="downloadForm">
+                    <form id="downloadForm" onsubmit="event.preventDefault(); analyzeUrl();">
                         <div class="input-group">
                             <div class="input-icon" id="platformDetectIcon">
                                 <i class="fa-solid fa-link"></i>
@@ -81,13 +79,12 @@
 
                     <!-- Supported Platform Quick Badges -->
                     <div class="platform-badges">
-                        <button type="button" class="badge" data-example="https://www.youtube.com/watch?v=aqz-KE-bpKQ"><i class="fa-brands fa-youtube" style="color: #FF0000;"></i> YouTube</button>
-                        <button type="button" class="badge" data-example="https://www.instagram.com/reel/CxYzAbCdEfG/"><i class="fa-brands fa-instagram" style="color: #E1306C;"></i> Instagram</button>
-                        <button type="button" class="badge" data-example="https://www.tiktok.com/@example/video/1234567890"><i class="fa-brands fa-tiktok" style="color: #00F2FE;"></i> TikTok</button>
-                        <button type="button" class="badge" data-example="https://x.com/example/status/1234567890"><i class="fa-brands fa-x-twitter" style="color: #1DA1F2;"></i> Twitter / X</button>
-                        <button type="button" class="badge" data-example="https://www.pinterest.com/pin/1234567890/"><i class="fa-brands fa-pinterest" style="color: #E60023;"></i> Pinterest</button>
-                        <button type="button" class="badge" data-example="https://www.facebook.com/watch/?v=1234567890"><i class="fa-brands fa-facebook" style="color: #1877F2;"></i> Facebook</button>
-                        <button type="button" class="badge" data-example="https://soundcloud.com/example/track"><i class="fa-brands fa-soundcloud" style="color: #FF5500;"></i> SoundCloud</button>
+                        <span class="badge" data-platform="youtube"><i class="fa-brands fa-youtube" style="color: #FF0000;"></i> YouTube</span>
+                        <span class="badge" data-platform="instagram"><i class="fa-brands fa-instagram" style="color: #E1306C;"></i> Instagram</span>
+                        <span class="badge" data-platform="tiktok"><i class="fa-brands fa-tiktok" style="color: #00F2FE;"></i> TikTok</span>
+                        <span class="badge" data-platform="twitter"><i class="fa-brands fa-x-twitter" style="color: #1DA1F2;"></i> Twitter / X</span>
+                        <span class="badge" data-platform="pinterest"><i class="fa-brands fa-pinterest" style="color: #E60023;"></i> Pinterest</span>
+                        <span class="badge" data-platform="facebook"><i class="fa-brands fa-facebook" style="color: #1877F2;"></i> Facebook</span>
                     </div>
                 </div>
 
@@ -123,10 +120,10 @@
 
                             <!-- Video / Audio Trimmer Tool -->
                             <div class="trimmer-card">
-                                <button type="button" class="trimmer-header" id="trimmerHeader">
+                                <div class="trimmer-header" onclick="toggleTrimmer()">
                                     <span class="trimmer-title"><i class="fa-solid fa-scissors" style="color: var(--secondary)"></i> Cut Specific Video/Audio Segment</span>
                                     <i class="fa-solid fa-chevron-down" id="trimmerChevron"></i>
-                                </button>
+                                </div>
                                 <div class="trimmer-body" id="trimmerBody" style="display: none;">
                                     <p class="trimmer-hint">Specify start and end times to download ONLY that clip without fetching the full video:</p>
                                     <div class="trimmer-inputs">
@@ -144,16 +141,16 @@
 
                             <!-- Tabs for Video vs Audio vs Info vs Photos -->
                             <div class="tab-buttons">
-                                <button type="button" class="tab-btn active" data-tab="video" id="videoTabBtn">
+                                <button class="tab-btn active" onclick="switchTab('video')">
                                     <i class="fa-solid fa-video"></i> Video Formats
                                 </button>
-                                <button type="button" class="tab-btn" data-tab="audio" id="audioTabBtn">
+                                <button class="tab-btn" onclick="switchTab('audio')">
                                     <i class="fa-solid fa-music"></i> Audio (MP3)
                                 </button>
-                                <button type="button" class="tab-btn" data-tab="info" id="infoTabBtn">
-                                    <i class="fa-solid fa-circle-info"></i> Details
+                                <button class="tab-btn" onclick="switchTab('info')">
+                                    <i class="fa-solid fa-circle-info"></i> Video Details
                                 </button>
-                                <button type="button" class="tab-btn" data-tab="images" id="imagesTabBtn" style="display:none;">
+                                <button class="tab-btn" id="imagesTabBtn" style="display:none;" onclick="switchTab('images')">
                                     <i class="fa-solid fa-image"></i> Photos (<span id="imgCount">0</span>)
                                 </button>
                             </div>
@@ -228,62 +225,8 @@
                     <div class="feature-card">
                         <div class="feature-icon"><i class="fa-solid fa-compact-disc"></i></div>
                         <h3>Audio MP3 Extractor</h3>
-                        <p>Turn any video into MP3 320kbps, MP3 128kbps, M4A, Opus or lossless WAV with one click.</p>
+                        <p>Instantly turn videos into high quality 320kbps MP3 audio files with one click.</p>
                     </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- Supported Platforms Section -->
-        <section class="supported-section" id="supported">
-            <div class="container">
-                <h2 class="section-title text-center">Supported <span class="gradient-text">Platforms</span></h2>
-                <p class="section-subtitle text-center">Powered by yt-dlp — if it plays in a browser, OmniSave can usually save it.</p>
-                <div class="platforms-grid">
-                    <div class="platform-card"><i class="fa-brands fa-youtube" style="color:#FF0000;"></i><span>YouTube</span></div>
-                    <div class="platform-card"><i class="fa-brands fa-instagram" style="color:#E1306C;"></i><span>Instagram</span></div>
-                    <div class="platform-card"><i class="fa-brands fa-tiktok" style="color:#00F2FE;"></i><span>TikTok</span></div>
-                    <div class="platform-card"><i class="fa-brands fa-x-twitter" style="color:#1DA1F2;"></i><span>Twitter / X</span></div>
-                    <div class="platform-card"><i class="fa-brands fa-pinterest" style="color:#E60023;"></i><span>Pinterest</span></div>
-                    <div class="platform-card"><i class="fa-brands fa-facebook" style="color:#1877F2;"></i><span>Facebook</span></div>
-                    <div class="platform-card"><i class="fa-brands fa-vimeo-v" style="color:#1AB7EA;"></i><span>Vimeo</span></div>
-                    <div class="platform-card"><i class="fa-brands fa-reddit-alien" style="color:#FF4500;"></i><span>Reddit</span></div>
-                    <div class="platform-card"><i class="fa-brands fa-soundcloud" style="color:#FF5500;"></i><span>SoundCloud</span></div>
-                    <div class="platform-card"><i class="fa-brands fa-twitch" style="color:#9146FF;"></i><span>Twitch</span></div>
-                </div>
-                <p class="platforms-note">…and 1,000+ more sites via yt-dlp.</p>
-            </div>
-        </section>
-
-        <!-- FAQ Section -->
-        <section class="faq-section" id="faq">
-            <div class="container">
-                <h2 class="section-title text-center">Frequently Asked <span class="gradient-text">Questions</span></h2>
-                <div class="faq-list">
-                    <details class="faq-item">
-                        <summary>Is OmniSave really free?</summary>
-                        <p>Yes. There are no download limits, watermarks, or sign-ups. Paste a link, pick a format, and save.</p>
-                    </details>
-                    <details class="faq-item">
-                        <summary>Which sites are supported?</summary>
-                        <p>YouTube, Instagram, TikTok, Twitter/X, Pinterest, Facebook, Vimeo, Reddit, SoundCloud, Twitch and 1,000+ more via yt-dlp. Private or login-only content cannot be downloaded.</p>
-                    </details>
-                    <details class="faq-item">
-                        <summary>What audio formats can I download?</summary>
-                        <p>MP3 at 320kbps (best quality) or 128kbps (small file), M4A, Opus, and lossless WAV. Audio is extracted with ffmpeg from the best available audio track.</p>
-                    </details>
-                    <details class="faq-item">
-                        <summary>How large can downloads be?</summary>
-                        <p>Files up to 500MB are supported. Finished downloads are kept for 2 hours, then automatically cleaned up.</p>
-                    </details>
-                    <details class="faq-item">
-                        <summary>Can I download just a clip?</summary>
-                        <p>Yes — open the trimmer on the result card, set a start and end time, and only that segment is fetched and converted.</p>
-                    </details>
-                    <details class="faq-item">
-                        <summary>Is it legal to download?</summary>
-                        <p>Only download content you own, that is public domain, or that the creator allows. Respect copyright and each platform's terms of service.</p>
-                    </details>
                 </div>
             </div>
         </section>
@@ -292,7 +235,7 @@
     <!-- Footer -->
     <footer class="footer">
         <div class="container text-center">
-            <p>&copy; 2026 OmniSave Downloader. Free online video, audio &amp; image saver.</p>
+            <p>&copy; 2026 OmniSave Downloader. Free online video and image saver.</p>
         </div>
     </footer>
 

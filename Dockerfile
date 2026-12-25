@@ -25,6 +25,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py .
+COPY backend ./backend
 COPY templates ./templates
 COPY static ./static
 
@@ -41,5 +42,5 @@ VOLUME ["/downloads"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '5000') + '/healthz', timeout=4)"
 
-# app.py serves via Waitress (WSGI) in production, Flask dev server as fallback
+# app.py serves via uvicorn (ASGI) in production
 CMD ["python", "app.py"]
