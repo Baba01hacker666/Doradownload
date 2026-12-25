@@ -1,6 +1,9 @@
+import math
 import os
+import time
 import urllib.parse
 import uuid
+from typing import Any, Callable
 
 from backend.cleanup import cleanup_job_files, locate_downloaded_file
 from backend.config import (
@@ -39,6 +42,18 @@ class ServiceError(Exception):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+
+
+def _safe_num(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(num) or num < 0:
+        return None
+    return num
 
 
 def get_yt_dlp_opts() -> dict:
@@ -150,7 +165,6 @@ def analyze_media(url: str) -> dict:
                     'title': entry.get('title') or 'Image item',
                 })
 
-    # Pick the best stream per resolution (prefer muxed audio, MP4, higher bitrate, larger file)
     best_by_height: dict[int, dict] = {}
     for fmt in info.get('formats') or []:
         height = fmt.get('height')
@@ -243,14 +257,14 @@ def analyze_media(url: str) -> dict:
     }
 
 
-def download_media(
+def validate_download_request(
     url: str,
     format_id: str | None = None,
     media_type: str = 'video',
     bitrate: str | None = None,
     start_time: str | int | float | None = None,
     end_time: str | int | float | None = None,
-) -> dict:
+) -> dict[str, Any]:
     url = url.strip()
     format_id = (format_id or '').strip()
     media_type = (media_type or 'video').strip().lower()
@@ -278,45 +292,76 @@ def download_media(
     if is_trimming and not FFMPEG_AVAILABLE:
         raise ServiceError('FFmpeg is required on the server to trim media clips', status_code=503)
 
-    # Infer audio mode if caller passed an audio preset ID directly
     if format_id in AUDIO_PRESETS:
         media_type = 'audio'
 
-    filename_base = uuid.uuid4().hex[:12]
-    ydl_opts = get_yt_dlp_opts()
-    ydl_opts['outtmpl'] = os.path.join(DOWNLOAD_DIR, f'{filename_base}.%(ext)s')
-
-    preferred_ext: str | None = None
+    selected_codec: str | None = None
     selected_bitrate: str | None = None
 
     if media_type == 'audio':
         preset_key = format_id if format_id in AUDIO_PRESETS else 'mp3_320'
         preset = dict(AUDIO_PRESETS[preset_key])
+        selected_codec = preset['codec']
 
-        if preset['codec'] == 'mp3':
+        if selected_codec == 'mp3':
             if not FFMPEG_AVAILABLE:
                 raise ServiceError(
                     'FFmpeg is required on the server for MP3 conversion. '
                     'Install FFmpeg or choose M4A Original Audio.',
                     status_code=503,
                 )
+            selected_bitrate = (
+                requested_bitrate if requested_bitrate in VALID_MP3_BITRATES else preset['quality']
+            )
+    else:
+        if format_id and format_id not in ('best', 'bestvideo+bestaudio/best'):
+            if not ALLOWED_FORMAT_ID_RE.fullmatch(format_id):
+                raise ServiceError('Invalid format_id specified', status_code=400)
 
-            if requested_bitrate in VALID_MP3_BITRATES:
-                preset['quality'] = requested_bitrate
+    return {
+        'url': url,
+        'format_id': format_id,
+        'media_type': media_type,
+        'selected_codec': selected_codec,
+        'selected_bitrate': selected_bitrate,
+        'start_sec': start_sec,
+        'end_sec': end_sec,
+        'is_trimming': is_trimming,
+    }
 
+
+def execute_download(
+    params: dict[str, Any],
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
+) -> dict:
+    url = params['url']
+    format_id = params['format_id']
+    media_type = params['media_type']
+    selected_codec = params['selected_codec']
+    selected_bitrate = params['selected_bitrate']
+    start_sec = params['start_sec']
+    end_sec = params['end_sec']
+    is_trimming = params['is_trimming']
+
+    filename_base = uuid.uuid4().hex[:12]
+    ydl_opts = get_yt_dlp_opts()
+    ydl_opts['outtmpl'] = os.path.join(DOWNLOAD_DIR, f'{filename_base}.%(ext)s')
+
+    preferred_ext: str | None = None
+
+    if media_type == 'audio':
+        if selected_codec == 'mp3':
             ydl_opts['format'] = 'bestaudio/best'
             ydl_opts['postprocessors'] = [
                 {
                     'key': 'FFmpegExtractAudio',
                     'preferredcodec': 'mp3',
-                    'preferredquality': preset['quality'],
+                    'preferredquality': selected_bitrate or '320',
                 },
                 {'key': 'FFmpegMetadata', 'add_metadata': True},
             ]
             preferred_ext = '.mp3'
-            selected_bitrate = preset['quality']
         else:
-            # Prefer native M4A to avoid unnecessary lossy transcoding
             ydl_opts['format'] = 'bestaudio[ext=m4a]/bestaudio/best'
             preferred_ext = '.m4a'
             if FFMPEG_AVAILABLE:
@@ -336,7 +381,7 @@ def download_media(
                 preferred_ext = '.mp4'
             else:
                 ydl_opts['format'] = 'best[ext=mp4]/best'
-        elif ALLOWED_FORMAT_ID_RE.fullmatch(format_id):
+        else:
             if FFMPEG_AVAILABLE:
                 ydl_opts['format'] = (
                     f'{format_id}[acodec!=none]/'
@@ -347,8 +392,6 @@ def download_media(
                 ydl_opts['merge_output_format'] = 'mp4'
             else:
                 ydl_opts['format'] = f'{format_id}/best[ext=mp4]/best'
-        else:
-            raise ServiceError('Invalid format_id specified', status_code=400)
 
     if is_trimming:
         trim_start = start_sec if start_sec is not None else 0.0
@@ -363,9 +406,141 @@ def download_media(
                 {'start_time': trim_start, 'end_time': trim_end}
             ]
 
-        # Avoid forcing video keyframe re-encoding for audio-only trims
         if media_type != 'audio':
             ydl_opts['force_keyframes_at_cuts'] = True
+
+    if progress_callback is not None:
+        stream_state = {'index': 0, 'last_emit': 0.0}
+
+        def _emit(payload: dict[str, Any], force: bool = False) -> None:
+            now = time.monotonic()
+            if not force and (now - stream_state['last_emit']) < 0.25:
+                return
+            stream_state['last_emit'] = now
+            try:
+                progress_callback(payload)
+            except Exception:
+                pass
+
+        initial_stage = (
+            'Trimming clip via FFmpeg...'
+            if is_trimming
+            else (
+                f'Fetching audio for MP3 ({selected_bitrate or "320"} kbps)...'
+                if media_type == 'audio' and selected_codec == 'mp3'
+                else ('Fetching M4A audio...' if media_type == 'audio' else 'Starting stream download...')
+            )
+        )
+        _emit(
+            {
+                'status': 'processing' if is_trimming else 'downloading',
+                'stage': initial_stage,
+                'percent': None,
+                'indeterminate': True,
+                'downloaded_bytes': None,
+                'total_bytes': None,
+                'speed': None,
+                'eta': None,
+            },
+            force=True,
+        )
+
+        def _progress_hook(d: dict[str, Any]) -> None:
+            status = d.get('status')
+            if status == 'downloading':
+                if is_trimming:
+                    return
+                downloaded = _safe_num(d.get('downloaded_bytes'))
+                total = _safe_num(d.get('total_bytes')) or _safe_num(d.get('total_bytes_estimate'))
+                speed = _safe_num(d.get('speed'))
+                eta = _safe_num(d.get('eta'))
+
+                percent: float | None = None
+                if total and total > 0 and downloaded is not None:
+                    percent = round(min(100.0, max(0.0, (downloaded / total) * 100.0)), 1)
+                else:
+                    frag_idx = _safe_num(d.get('fragment_index'))
+                    frag_cnt = _safe_num(d.get('fragment_count'))
+                    if frag_idx and frag_cnt and frag_cnt > 0:
+                        percent = round(min(100.0, max(0.0, (frag_idx / frag_cnt) * 100.0)), 1)
+
+                info_dict = d.get('info_dict') or {}
+                if media_type == 'audio':
+                    stage = 'Downloading audio stream...'
+                elif info_dict.get('vcodec') == 'none' or stream_state['index'] >= 1:
+                    stage = 'Downloading audio track...'
+                else:
+                    stage = 'Downloading video stream...'
+
+                _emit({
+                    'status': 'downloading',
+                    'stage': stage,
+                    'percent': percent,
+                    'indeterminate': percent is None,
+                    'downloaded_bytes': downloaded,
+                    'total_bytes': total,
+                    'speed': speed,
+                    'eta': int(eta) if eta is not None else None,
+                })
+            elif status == 'finished':
+                stream_state['index'] += 1
+                final_bytes = _safe_num(d.get('downloaded_bytes')) or _safe_num(d.get('total_bytes'))
+                _emit(
+                    {
+                        'status': 'processing',
+                        'stage': 'Stream downloaded, preparing next step...',
+                        'percent': 100.0,
+                        'indeterminate': False,
+                        'downloaded_bytes': final_bytes,
+                        'total_bytes': final_bytes,
+                        'speed': None,
+                        'eta': 0,
+                    },
+                    force=True,
+                )
+
+        def _postprocessor_hook(d: dict[str, Any]) -> None:
+            status = d.get('status')
+            pp_name = str(d.get('postprocessor') or '')
+            if status in ('started', 'processing'):
+                if 'ExtractAudio' in pp_name:
+                    stage = (
+                        f'Converting to MP3 ({selected_bitrate or "320"} kbps)...'
+                        if selected_codec == 'mp3'
+                        else 'Extracting M4A audio...'
+                    )
+                elif 'Merger' in pp_name:
+                    stage = 'Merging video and audio...'
+                elif 'Metadata' in pp_name:
+                    stage = 'Embedding metadata tags...'
+                else:
+                    stage = 'Processing media with FFmpeg...'
+                _emit(
+                    {
+                        'status': 'processing',
+                        'stage': stage,
+                        'percent': None,
+                        'indeterminate': True,
+                        'speed': None,
+                        'eta': None,
+                    },
+                    force=True,
+                )
+            elif status == 'finished':
+                _emit(
+                    {
+                        'status': 'processing',
+                        'stage': 'Finalizing output...',
+                        'percent': None,
+                        'indeterminate': True,
+                        'speed': None,
+                        'eta': None,
+                    },
+                    force=True,
+                )
+
+        ydl_opts['progress_hooks'] = [_progress_hook]
+        ydl_opts['postprocessor_hooks'] = [_postprocessor_hook]
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -393,7 +568,6 @@ def download_media(
         cleanup_job_files(filename_base)
         raise ServiceError('Downloaded file exceeds maximum allowed size limit', status_code=413)
 
-    # Remove intermediate artifacts left by merging/transcoding
     cleanup_job_files(filename_base, keep_path=downloaded_file)
 
     clean_title = sanitize_filename(info.get('title'), max_len=45)
@@ -416,3 +590,22 @@ def download_media(
         'type': media_type,
         'bitrate': selected_bitrate,
     }
+
+
+def download_media(
+    url: str,
+    format_id: str | None = None,
+    media_type: str = 'video',
+    bitrate: str | None = None,
+    start_time: str | int | float | None = None,
+    end_time: str | int | float | None = None,
+) -> dict:
+    params = validate_download_request(
+        url=url,
+        format_id=format_id,
+        media_type=media_type,
+        bitrate=bitrate,
+        start_time=start_time,
+        end_time=end_time,
+    )
+    return execute_download(params)
