@@ -12,7 +12,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
     <div class="glow-bg">
@@ -33,8 +33,7 @@
             <div class="nav-links">
                 <a href="#features" class="nav-link">Features</a>
                 <a href="#supported" class="nav-link">Platforms</a>
-                <a href="#faq" class="nav-link">FAQ</a>
-                <button class="btn btn-outline" id="pasteHeaderBtn">
+                <button type="button" class="btn btn-outline" id="pasteHeaderBtn">
                     <i class="fa-regular fa-clipboard"></i> Quick Paste
                 </button>
             </div>
@@ -78,11 +77,11 @@
                     </form>
 
                     <!-- Supported Platform Quick Badges -->
-                    <div class="platform-badges">
+                    <div class="platform-badges" id="supported">
                         <span class="badge" data-platform="youtube"><i class="fa-brands fa-youtube" style="color: #FF0000;"></i> YouTube</span>
                         <span class="badge" data-platform="instagram"><i class="fa-brands fa-instagram" style="color: #E1306C;"></i> Instagram</span>
                         <span class="badge" data-platform="tiktok"><i class="fa-brands fa-tiktok" style="color: #00F2FE;"></i> TikTok</span>
-                        <span class="badge" data-platform="twitter"><i class="fa-brands fa-x-twitter" style="color: #1DA1F2;"></i> Twitter / X</span>
+                        <span class="badge" data-platform="twitter"><i class="fa-brands fa-twitter" style="color: #1DA1F2;"></i> Twitter / X</span>
                         <span class="badge" data-platform="pinterest"><i class="fa-brands fa-pinterest" style="color: #E60023;"></i> Pinterest</span>
                         <span class="badge" data-platform="facebook"><i class="fa-brands fa-facebook" style="color: #1877F2;"></i> Facebook</span>
                     </div>
@@ -111,7 +110,7 @@
 
                     <div class="result-body">
                         <div class="media-preview">
-                            <img src="" id="resThumbnail" alt="Media Preview">
+                            <img id="resThumbnail" alt="Media Preview">
                         </div>
 
                         <div class="media-details">
@@ -128,12 +127,12 @@
                                     <p class="trimmer-hint">Specify start and end times to download ONLY that clip without fetching the full video:</p>
                                     <div class="trimmer-inputs">
                                         <div class="trim-field">
-                                            <label><i class="fa-regular fa-circle-play"></i> Start Time</label>
-                                            <input type="text" id="trimStart" placeholder="00:00 or sec (e.g. 0:15)" value="0:00">
+                                            <label for="trimStart"><i class="fa-regular fa-circle-play"></i> Start Time</label>
+                                            <input type="text" id="trimStart" placeholder="0:00 or sec (e.g. 0:15)">
                                         </div>
                                         <div class="trim-field">
-                                            <label><i class="fa-regular fa-circle-stop"></i> End Time</label>
-                                            <input type="text" id="trimEnd" placeholder="00:30 or sec (e.g. 1:45)">
+                                            <label for="trimEnd"><i class="fa-regular fa-circle-stop"></i> End Time</label>
+                                            <input type="text" id="trimEnd" placeholder="0:30 or sec (e.g. 1:45)">
                                         </div>
                                     </div>
                                 </div>
@@ -141,16 +140,16 @@
 
                             <!-- Tabs for Video vs Audio vs Info vs Photos -->
                             <div class="tab-buttons">
-                                <button class="tab-btn active" onclick="switchTab('video')">
+                                <button type="button" class="tab-btn active" onclick="switchTab('video')">
                                     <i class="fa-solid fa-video"></i> Video Formats
                                 </button>
-                                <button class="tab-btn" onclick="switchTab('audio')">
+                                <button type="button" class="tab-btn" onclick="switchTab('audio')">
                                     <i class="fa-solid fa-music"></i> Audio (MP3)
                                 </button>
-                                <button class="tab-btn" onclick="switchTab('info')">
+                                <button type="button" class="tab-btn" onclick="switchTab('info')">
                                     <i class="fa-solid fa-circle-info"></i> Video Details
                                 </button>
-                                <button class="tab-btn" id="imagesTabBtn" style="display:none;" onclick="switchTab('images')">
+                                <button type="button" class="tab-btn" id="imagesTabBtn" style="display:none;" onclick="switchTab('images')">
                                     <i class="fa-solid fa-image"></i> Photos (<span id="imgCount">0</span>)
                                 </button>
                             </div>
@@ -240,6 +239,6 @@
     </footer>
 
     <!-- JS -->
-    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <script src="/static/js/main.js"></script>
 </body>
 </html>
