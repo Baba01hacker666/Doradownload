@@ -1,116 +1,228 @@
-// OmniSave Frontend Application JavaScript
+// OmniSave Frontend JavaScript
 
 let currentAnalysisData = null;
+let isDownloading = false;
+let progressHideTimer = null;
+
+const PLATFORM_ICON_MAP = {
+    youtube: 'fa-brands fa-youtube',
+    instagram: 'fa-brands fa-instagram',
+    tiktok: 'fa-brands fa-tiktok',
+    twitter: 'fa-brands fa-twitter',
+    pinterest: 'fa-brands fa-pinterest',
+    facebook: 'fa-brands fa-facebook',
+    vimeo: 'fa-brands fa-vimeo',
+    reddit: 'fa-brands fa-reddit',
+    soundcloud: 'fa-brands fa-soundcloud',
+    globe: 'fa-solid fa-globe',
+};
+
+const HOST_RULES = [
+    { domains: ['youtube.com', 'youtu.be'], icon: 'fa-brands fa-youtube', color: '#FF0000' },
+    { domains: ['instagram.com'], icon: 'fa-brands fa-instagram', color: '#E1306C' },
+    { domains: ['tiktok.com'], icon: 'fa-brands fa-tiktok', color: '#F2F4F7' },
+    { domains: ['twitter.com', 'x.com'], icon: 'fa-brands fa-twitter', color: '#1DA1F2' },
+    { domains: ['pinterest.com', 'pin.it'], icon: 'fa-brands fa-pinterest', color: '#E60023' },
+    { domains: ['facebook.com', 'fb.watch'], icon: 'fa-brands fa-facebook', color: '#1877F2' },
+    { domains: ['vimeo.com'], icon: 'fa-brands fa-vimeo', color: '#1AB7EA' },
+    { domains: ['reddit.com', 'redd.it'], icon: 'fa-brands fa-reddit', color: '#FF4500' },
+    { domains: ['soundcloud.com'], icon: 'fa-brands fa-soundcloud', color: '#FF5500' },
+];
 
 document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('downloadForm');
     const mediaUrlInput = document.getElementById('mediaUrl');
     const clearBtn = document.getElementById('clearBtn');
     const pasteBtn = document.getElementById('pasteBtn');
     const pasteHeaderBtn = document.getElementById('pasteHeaderBtn');
+    const trimmerToggle = document.getElementById('trimmerToggle');
+    const clearTrimBtn = document.getElementById('clearTrimBtn');
 
-    // Handle Input Clear Button toggle
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        analyzeUrl();
+    });
+
     mediaUrlInput.addEventListener('input', () => {
-        if (mediaUrlInput.value.trim() !== '') {
-            clearBtn.style.display = 'block';
-            detectInputPlatform(mediaUrlInput.value.trim());
+        const val = mediaUrlInput.value.trim();
+        clearBtn.hidden = val === '';
+        if (val) {
+            detectInputPlatform(val);
         } else {
-            clearBtn.style.display = 'none';
             resetPlatformIcon();
         }
     });
 
     clearBtn.addEventListener('click', () => {
         mediaUrlInput.value = '';
-        clearBtn.style.display = 'none';
+        clearBtn.hidden = true;
         resetPlatformIcon();
+        hideError();
         mediaUrlInput.focus();
     });
 
-    // Paste from Clipboard functionality
     const handlePaste = async () => {
         try {
-            const text = await navigator.clipboard.readText();
-            if (text) {
-                mediaUrlInput.value = text;
-                clearBtn.style.display = 'block';
-                detectInputPlatform(text);
-                analyzeUrl();
+            if (!navigator.clipboard || !navigator.clipboard.readText) {
+                throw new Error('Clipboard API unavailable');
             }
-        } catch (err) {
-            console.error('Clipboard access denied or unavailable', err);
+            const text = (await navigator.clipboard.readText()).trim();
+            if (!text) return;
+            mediaUrlInput.value = text;
+            clearBtn.hidden = false;
+            detectInputPlatform(text);
+            analyzeUrl();
+        } catch {
+            showError('Clipboard access blocked by the browser. Paste the link manually with Ctrl+V.');
             mediaUrlInput.focus();
         }
     };
 
-    if (pasteBtn) pasteBtn.addEventListener('click', handlePaste);
-    if (pasteHeaderBtn) pasteHeaderBtn.addEventListener('click', handlePaste);
+    pasteBtn?.addEventListener('click', handlePaste);
+    pasteHeaderBtn?.addEventListener('click', handlePaste);
+
+    trimmerToggle?.addEventListener('click', toggleTrimmer);
+    clearTrimBtn?.addEventListener('click', () => {
+        document.getElementById('trimStart').value = '';
+        document.getElementById('trimEnd').value = '';
+    });
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            switchTab(btn.dataset.tab);
+        });
+    });
 });
 
-function detectInputPlatform(url) {
-    const iconContainer = document.getElementById('platformDetectIcon');
-    const urlLower = url.toLowerCase();
-
-    if (urlLower.includes('youtube.com') || urlLower.includes('youtu.be')) {
-        iconContainer.innerHTML = '<i class="fa-brands fa-youtube" style="color:#FF0000"></i>';
-    } else if (urlLower.includes('instagram.com')) {
-        iconContainer.innerHTML = '<i class="fa-brands fa-instagram" style="color:#E1306C"></i>';
-    } else if (urlLower.includes('tiktok.com')) {
-        iconContainer.innerHTML = '<i class="fa-brands fa-tiktok" style="color:#00F2FE"></i>';
-    } else if (urlLower.includes('twitter.com') || urlLower.includes('x.com')) {
-        iconContainer.innerHTML = '<i class="fa-brands fa-x-twitter" style="color:#1DA1F2"></i>';
-    } else if (urlLower.includes('pinterest.com') || urlLower.includes('pin.it')) {
-        iconContainer.innerHTML = '<i class="fa-brands fa-pinterest" style="color:#E60023"></i>';
-    } else if (urlLower.includes('facebook.com') || urlLower.includes('fb.watch')) {
-        iconContainer.innerHTML = '<i class="fa-brands fa-facebook" style="color:#1877F2"></i>';
-    } else {
-        resetPlatformIcon();
+function safeHttpUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return null;
+    try {
+        const parsed = new URL(rawUrl, window.location.origin);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            return parsed.href;
+        }
+    } catch {
+        return null;
     }
+    return null;
+}
+
+function hostMatches(hostname, domain) {
+    return hostname === domain || hostname.endsWith(`.${domain}`);
+}
+
+function detectInputPlatform(rawUrl) {
+    const iconContainer = document.getElementById('platformDetectIcon');
+    let hostname = '';
+    try {
+        hostname = new URL(rawUrl).hostname.toLowerCase();
+    } catch {
+        resetPlatformIcon();
+        return;
+    }
+
+    const match = HOST_RULES.find((rule) => rule.domains.some((d) => hostMatches(hostname, d)));
+    if (!match) {
+        resetPlatformIcon();
+        return;
+    }
+
+    const icon = document.createElement('i');
+    icon.className = match.icon;
+    icon.style.color = match.color;
+    iconContainer.replaceChildren(icon);
 }
 
 function resetPlatformIcon() {
-    document.getElementById('platformDetectIcon').innerHTML = '<i class="fa-solid fa-link"></i>';
+    const icon = document.createElement('i');
+    icon.className = 'fa-solid fa-link';
+    document.getElementById('platformDetectIcon').replaceChildren(icon);
+}
+
+function showError(message) {
+    document.getElementById('errorText').textContent = message;
+    document.getElementById('errorBox').hidden = false;
+}
+
+function hideError() {
+    document.getElementById('errorBox').hidden = true;
+}
+
+function toggleTrimmer() {
+    const body = document.getElementById('trimmerBody');
+    const toggle = document.getElementById('trimmerToggle');
+    const willOpen = body.hidden;
+    body.hidden = !willOpen;
+    toggle.setAttribute('aria-expanded', String(willOpen));
+}
+
+function switchTab(tabName) {
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+        const active = btn.dataset.tab === tabName;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+    });
+
+    document.querySelectorAll('.tab-content').forEach((panel) => {
+        panel.classList.toggle('active', panel.id === `tab-${tabName}`);
+    });
+}
+
+function createMetaTag(text, extraClass = '') {
+    const span = document.createElement('span');
+    span.className = extraClass ? `meta-tag ${extraClass}` : 'meta-tag';
+    span.textContent = text;
+    return span;
+}
+
+function setDownloadButtonsDisabled(disabled) {
+    document.querySelectorAll('.btn-dl-item').forEach((btn) => {
+        btn.disabled = disabled || btn.dataset.unavailable === 'true';
+    });
 }
 
 async function analyzeUrl() {
     const url = document.getElementById('mediaUrl').value.trim();
-    if (!url) return;
+    if (!url) {
+        showError('Paste a valid http:// or https:// media link.');
+        return;
+    }
 
     const loaderBox = document.getElementById('loaderBox');
-    const errorBox = document.getElementById('errorBox');
     const resultCard = document.getElementById('resultCard');
     const fetchBtn = document.getElementById('fetchBtn');
 
-    // UI state reset
-    loaderBox.style.display = 'block';
-    errorBox.style.display = 'none';
-    resultCard.style.display = 'none';
+    hideError();
+    resultCard.hidden = true;
+    loaderBox.hidden = false;
     fetchBtn.disabled = true;
 
     try {
         const response = await fetch('/api/analyze', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: url })
+            body: JSON.stringify({ url }),
         });
 
-        const data = await response.json();
-        loaderBox.style.display = 'none';
-        fetchBtn.disabled = false;
+        let data = {};
+        try {
+            data = await response.json();
+        } catch {
+            data = {};
+        }
 
         if (!response.ok || data.error) {
-            document.getElementById('errorText').innerText = data.error || 'Failed to analyze media link.';
-            errorBox.style.display = 'flex';
+            showError(data.error || `Failed to analyze link (HTTP ${response.status}).`);
             return;
         }
 
         currentAnalysisData = data;
         renderResult(data);
-
-    } catch (err) {
-        loaderBox.style.display = 'none';
+    } catch {
+        showError('Network error while contacting the server. Check that OmniSave is running.');
+    } finally {
+        loaderBox.hidden = true;
         fetchBtn.disabled = false;
-        document.getElementById('errorText').innerText = 'Network error. Please try again.';
-        errorBox.style.display = 'flex';
     }
 }
 
@@ -118,179 +230,305 @@ function renderResult(data) {
     const resultCard = document.getElementById('resultCard');
     const resPlatformTag = document.getElementById('resPlatformTag');
     const resDuration = document.getElementById('resDuration');
+    const ffmpegBadge = document.getElementById('ffmpegBadge');
+    const previewBox = document.getElementById('mediaPreviewBox');
     const resThumbnail = document.getElementById('resThumbnail');
     const resTitle = document.getElementById('resTitle');
     const resAuthor = document.getElementById('resAuthor');
 
-    // Platform Tag
-    const pf = data.platform || { name: 'Media', icon: 'globe', color: '#6366F1' };
-    let iconClass = 'fa-solid fa-globe';
-    if (pf.icon === 'youtube') iconClass = 'fa-brands fa-youtube';
-    if (pf.icon === 'instagram') iconClass = 'fa-brands fa-instagram';
-    if (pf.icon === 'tiktok') iconClass = 'fa-brands fa-tiktok';
-    if (pf.icon === 'twitter') iconClass = 'fa-brands fa-x-twitter';
-    if (pf.icon === 'pinterest') iconClass = 'fa-brands fa-pinterest';
-    if (pf.icon === 'facebook') iconClass = 'fa-brands fa-facebook';
+    // Platform badge
+    const pf = data.platform || { name: 'Web Media', icon: 'globe', color: '#98A2B3' };
+    const pfIcon = document.createElement('i');
+    pfIcon.className = PLATFORM_ICON_MAP[pf.icon] || PLATFORM_ICON_MAP.globe;
+    pfIcon.style.color = pf.color || '#98A2B3';
+    resPlatformTag.replaceChildren(pfIcon, document.createTextNode(` ${pf.name}`));
 
-    resPlatformTag.innerHTML = `<i class="${iconClass}" style="color:${pf.color}"></i> ${pf.name}`;
-    
+    // FFmpeg status warning badge
+    ffmpegBadge.hidden = data.ffmpeg_available !== false;
+
     // Duration
     if (data.duration) {
-        resDuration.innerHTML = `<i class="fa-regular fa-clock"></i> ${data.duration}`;
-        resDuration.style.display = 'inline-block';
+        const clockIcon = document.createElement('i');
+        clockIcon.className = 'fa-regular fa-clock';
+        resDuration.replaceChildren(clockIcon, document.createTextNode(` ${data.duration}`));
+        resDuration.hidden = false;
     } else {
-        resDuration.style.display = 'none';
+        resDuration.hidden = true;
     }
 
-    // Details
-    resThumbnail.src = data.thumbnail || 'https://via.placeholder.com/320x180?text=No+Thumbnail';
-    resTitle.innerText = data.title;
-    resAuthor.innerHTML = `<i class="fa-solid fa-user"></i> ${data.uploader}`;
+    // Thumbnail (hide box if missing or invalid)
+    const thumbUrl = safeHttpUrl(data.thumbnail);
+    if (thumbUrl) {
+        resThumbnail.src = thumbUrl;
+        previewBox.hidden = false;
+    } else {
+        resThumbnail.removeAttribute('src');
+        previewBox.hidden = true;
+    }
 
-    // Render Video Formats
+    // Title & creator
+    resTitle.textContent = data.title || 'Media Download';
+    const userIcon = document.createElement('i');
+    userIcon.className = 'fa-solid fa-user';
+    const authorSpan = document.createElement('span');
+    authorSpan.textContent = data.uploader || 'Unknown Creator';
+    resAuthor.replaceChildren(userIcon, authorSpan);
+
+    // Clear previous trim inputs on new URL
+    document.getElementById('trimStart').value = '';
+    document.getElementById('trimEnd').value = '';
+
+    // Video formats
     const videoList = document.getElementById('videoFormatsList');
-    videoList.innerHTML = '';
+    videoList.replaceChildren();
+    (data.video_formats || []).forEach((fmt) => {
+        const row = document.createElement('div');
+        row.className = 'format-item';
 
-    (data.video_formats || []).forEach(fmt => {
-        const item = document.createElement('div');
-        item.className = 'format-item';
-        item.innerHTML = `
-            <div class="format-info">
-                <span class="res-tag">${fmt.resolution}</span>
-                <span class="size-tag">${fmt.size}</span>
-            </div>
-            <button class="btn btn-primary btn-dl-item" onclick="triggerDownload('${fmt.format_id}', 'video')">
-                <i class="fa-solid fa-download"></i> Download
-            </button>
-        `;
-        videoList.appendChild(item);
+        const info = document.createElement('div');
+        info.className = 'format-info';
+
+        const resTag = document.createElement('span');
+        resTag.className = 'res-tag';
+        resTag.textContent = fmt.resolution || 'Video';
+        info.appendChild(resTag);
+
+        if (fmt.ext) {
+            info.appendChild(createMetaTag(fmt.ext));
+        }
+        if (fmt.size) {
+            info.appendChild(createMetaTag(fmt.size));
+        }
+        if (fmt.has_audio === false && data.ffmpeg_available === false) {
+            info.appendChild(createMetaTag('no audio', 'is-warn'));
+        }
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-primary btn-dl-item';
+        const dlIcon = document.createElement('i');
+        dlIcon.className = 'fa-solid fa-download';
+        btn.append(dlIcon, document.createTextNode(' Download'));
+        btn.addEventListener('click', () => triggerDownload(fmt.format_id, 'video', null));
+
+        row.append(info, btn);
+        videoList.appendChild(row);
     });
 
-    // Render Audio Formats
+    // Audio formats
     const audioList = document.getElementById('audioFormatsList');
-    audioList.innerHTML = '';
+    audioList.replaceChildren();
+    (data.audio_formats || []).forEach((fmt) => {
+        const unavailable = fmt.available === false;
+        const row = document.createElement('div');
+        row.className = unavailable ? 'format-item is-disabled' : 'format-item';
 
-    (data.audio_formats || []).forEach(fmt => {
-        const item = document.createElement('div');
-        item.className = 'format-item';
-        item.innerHTML = `
-            <div class="format-info">
-                <span class="res-tag">${fmt.resolution}</span>
-                <span class="size-tag">MP3 320kbps</span>
-            </div>
-            <button class="btn btn-secondary btn-dl-item" onclick="triggerDownload('${fmt.format_id}', 'audio')">
-                <i class="fa-solid fa-music"></i> Extract MP3
-            </button>
-        `;
-        audioList.appendChild(item);
+        const info = document.createElement('div');
+        info.className = 'format-info';
+
+        const resTag = document.createElement('span');
+        resTag.className = 'res-tag';
+        resTag.textContent = fmt.resolution || (fmt.ext || 'audio').toUpperCase();
+        info.appendChild(resTag);
+
+        if (fmt.ext) {
+            info.appendChild(createMetaTag(fmt.ext));
+        }
+        if (fmt.bitrate) {
+            info.appendChild(createMetaTag(`${fmt.bitrate} kbps`));
+        } else if (fmt.ext === 'm4a') {
+            info.appendChild(createMetaTag('original'));
+        }
+        if (unavailable) {
+            info.appendChild(createMetaTag('needs ffmpeg', 'is-warn'));
+        }
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-secondary btn-dl-item';
+        btn.dataset.unavailable = String(unavailable);
+        btn.disabled = unavailable;
+
+        const icon = document.createElement('i');
+        icon.className = 'fa-solid fa-music';
+        const label = unavailable
+            ? 'Unavailable'
+            : fmt.ext === 'mp3'
+                ? 'Save MP3'
+                : 'Save M4A';
+        btn.append(icon, document.createTextNode(` ${label}`));
+        btn.addEventListener('click', () => triggerDownload(fmt.format_id, 'audio', fmt.bitrate || null));
+
+        row.append(info, btn);
+        audioList.appendChild(row);
     });
 
-    // Render Video Info Details
-    const infoViews = document.getElementById('infoViews');
-    const infoDate = document.getElementById('infoDate');
-    const infoDescription = document.getElementById('infoDescription');
+    // Details tab
+    const eyeIcon = document.createElement('i');
+    eyeIcon.className = 'fa-solid fa-eye';
+    document.getElementById('infoViews').replaceChildren(
+        eyeIcon,
+        document.createTextNode(` ${data.views || 'Views N/A'}`),
+    );
 
-    infoViews.innerHTML = `<i class="fa-solid fa-eye"></i> ${data.views || 'Views N/A'}`;
-    infoDate.innerHTML = `<i class="fa-regular fa-calendar"></i> Published: ${data.upload_date || 'Date N/A'}`;
-    infoDescription.innerText = data.description || 'No description provided for this media.';
+    const calIcon = document.createElement('i');
+    calIcon.className = 'fa-regular fa-calendar';
+    document.getElementById('infoDate').replaceChildren(
+        calIcon,
+        document.createTextNode(` ${data.upload_date || 'Date N/A'}`),
+    );
 
-    resultCard.style.display = 'block';
-    resultCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-}
+    document.getElementById('infoDescription').textContent =
+        data.description || 'No description provided.';
 
-function switchTab(tabName) {
-    const tabs = document.querySelectorAll('.tab-btn');
-    const contents = document.querySelectorAll('.tab-content');
+    // Gallery images tab
+    const images = Array.isArray(data.images) ? data.images : [];
+    const imagesTabBtn = document.getElementById('imagesTabBtn');
+    const imagesList = document.getElementById('imagesList');
+    imagesList.replaceChildren();
 
-    tabs.forEach(t => t.classList.remove('active'));
-    contents.forEach(c => c.classList.remove('active'));
+    if (images.length > 0) {
+        document.getElementById('imgCount').textContent = String(images.length);
+        imagesTabBtn.hidden = false;
 
-    if (tabName === 'video') {
-        tabs[0].classList.add('active');
-        document.getElementById('videoTab').classList.add('active');
-    } else if (tabName === 'audio') {
-        tabs[1].classList.add('active');
-        document.getElementById('audioTab').classList.add('active');
-    } else if (tabName === 'info') {
-        tabs[2].classList.add('active');
-        document.getElementById('infoTab').classList.add('active');
-    } else if (tabName === 'images') {
-        tabs[3].classList.add('active');
-        document.getElementById('imagesTab').classList.add('active');
-    }
-}
+        images.forEach((imgItem, idx) => {
+            const safeThumb = safeHttpUrl(imgItem.thumbnail);
+            const safeTarget = safeHttpUrl(imgItem.url) || safeThumb;
+            if (!safeThumb || !safeTarget) return;
 
-function toggleTrimmer() {
-    const body = document.getElementById('trimmerBody');
-    const chevron = document.getElementById('trimmerChevron');
-    if (body.style.display === 'none') {
-        body.style.display = 'block';
-        chevron.style.transform = 'rotate(180deg)';
+            const card = document.createElement('a');
+            card.className = 'image-card';
+            card.href = safeTarget;
+            card.target = '_blank';
+            card.rel = 'noopener noreferrer';
+
+            const img = document.createElement('img');
+            img.src = safeThumb;
+            img.alt = imgItem.title || `Image ${idx + 1}`;
+            img.loading = 'lazy';
+
+            const cap = document.createElement('span');
+            cap.className = 'image-card-caption';
+            cap.textContent = imgItem.title || `Image ${idx + 1}`;
+
+            card.append(img, cap);
+            imagesList.appendChild(card);
+        });
     } else {
-        body.style.display = 'none';
-        chevron.style.transform = 'rotate(0deg)';
+        imagesTabBtn.hidden = true;
     }
+
+    // Always start on the Video tab for each fresh link
+    switchTab('video');
+    resultCard.hidden = false;
+    resultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
-async function triggerDownload(formatId, mediaType) {
-    if (!currentAnalysisData) return;
+async function triggerDownload(formatId, mediaType, bitrate) {
+    if (!currentAnalysisData || isDownloading) return;
 
     const progressBox = document.getElementById('progressBox');
     const statusText = document.getElementById('progressStatusText');
-    const progressFill = document.getElementById('progressFill');
     const progressPercent = document.getElementById('progressPercent');
+    const progressFill = document.getElementById('progressFill');
+    const progressFooter = document.getElementById('progressFooter');
+    const manualDownloadLink = document.getElementById('manualDownloadLink');
 
-    const startTime = document.getElementById('trimStart') ? document.getElementById('trimStart').value.trim() : null;
-    const endTime = document.getElementById('trimEnd') ? document.getElementById('trimEnd').value.trim() : null;
+    const startTime = document.getElementById('trimStart').value.trim() || null;
+    const endTime = document.getElementById('trimEnd').value.trim() || null;
+    const isSegment = Boolean(startTime || endTime);
 
-    progressBox.style.display = 'block';
-    progressBox.scrollIntoView({ behavior: 'smooth' });
+    if (progressHideTimer) {
+        clearTimeout(progressHideTimer);
+        progressHideTimer = null;
+    }
 
-    let isSegment = (startTime && startTime !== '0:00' && startTime !== '0') || (endTime && endTime !== '');
-    statusText.innerText = isSegment ? 'Cutting & downloading target clip segment...' : (mediaType === 'audio' ? 'Extracting MP3 audio track...' : 'Preparing high quality video file...');
-    progressFill.style.width = '35%';
-    progressPercent.innerText = '35%';
+    isDownloading = true;
+    setDownloadButtonsDisabled(true);
+
+    progressBox.className = 'download-progress-box';
+    progressBox.hidden = false;
+    progressFooter.hidden = true;
+    progressFill.style.backgroundColor = '';
+    progressFill.style.width = '';
+    progressFill.classList.add('is-indeterminate');
+
+    if (isSegment) {
+        statusText.textContent = 'Cutting and processing clip segment...';
+    } else if (mediaType === 'audio') {
+        statusText.textContent = bitrate ? `Extracting MP3 (${bitrate} kbps)...` : 'Extracting M4A audio...';
+    } else {
+        statusText.textContent = 'Downloading and preparing video...';
+    }
+    progressPercent.textContent = 'Processing';
+    progressBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
     try {
         const response = await fetch('/api/download', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                url: currentAnalysisData.webpage_url,
+                url: currentAnalysisData.webpage_url || currentAnalysisData.url,
                 format_id: formatId,
                 type: mediaType,
+                bitrate: bitrate || null,
                 start_time: startTime,
-                end_time: endTime
-            })
+                end_time: endTime,
+            }),
         });
 
-        const data = await response.json();
+        let data = {};
+        try {
+            data = await response.json();
+        } catch {
+            data = {};
+        }
+
+        progressFill.classList.remove('is-indeterminate');
 
         if (!response.ok || data.error) {
-            statusText.innerText = 'Download error: ' + (data.error || 'Server error');
-            progressFill.style.background = '#EF4444';
+            progressBox.classList.add('is-error');
+            progressFill.style.width = '100%';
+            progressFill.style.backgroundColor = 'var(--danger)';
+            statusText.textContent = data.error || `Download failed (HTTP ${response.status}).`;
+            progressPercent.textContent = 'Error';
             return;
         }
 
+        progressBox.classList.add('is-done');
         progressFill.style.width = '100%';
-        progressPercent.innerText = '100%';
-        statusText.innerText = 'File clip ready! Triggering download...';
+        progressFill.style.backgroundColor = 'var(--success)';
+        statusText.textContent = `Ready: ${data.download_name || 'file'}`;
+        progressPercent.textContent = data.file_size_label || 'Done';
 
-        const downloadAnchor = document.createElement('a');
-        downloadAnchor.href = data.download_url;
-        downloadAnchor.download = data.download_name;
-        document.body.appendChild(downloadAnchor);
-        downloadAnchor.click();
-        downloadAnchor.remove();
+        const safeDlUrl = safeHttpUrl(data.download_url);
+        if (safeDlUrl) {
+            manualDownloadLink.href = safeDlUrl;
+            manualDownloadLink.download = data.download_name || '';
+            progressFooter.hidden = false;
 
-        setTimeout(() => {
-            progressBox.style.display = 'none';
-            progressFill.style.width = '0%';
-        }, 5000);
+            const anchor = document.createElement('a');
+            anchor.href = safeDlUrl;
+            anchor.download = data.download_name || '';
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+        }
 
-    } catch (err) {
-        statusText.innerText = 'Download failed due to network issues.';
-        progressFill.style.background = '#EF4444';
+        progressHideTimer = setTimeout(() => {
+            if (!isDownloading) {
+                progressBox.hidden = true;
+            }
+        }, 12000);
+    } catch {
+        progressFill.classList.remove('is-indeterminate');
+        progressBox.classList.add('is-error');
+        progressFill.style.width = '100%';
+        progressFill.style.backgroundColor = 'var(--danger)';
+        statusText.textContent = 'Download failed due to a network error.';
+        progressPercent.textContent = 'Error';
+    } finally {
+        isDownloading = false;
+        setDownloadButtonsDisabled(false);
     }
 }
-
